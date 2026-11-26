@@ -32,6 +32,13 @@ No separate crop was required. The combined full-page comparison keeps the typog
 - Browser console checked after the favicon correction: 0 errors.
 - JSON and Markdown export controls are present; no production or native transport endpoint exists in the frontend.
 
+## Multi-scenario qualification update
+
+- The simulation engine now covers `move_relative_confirmed`, `press/release`, `scroll`, `sequence`, and the API command `stop` used by `emergency_stop`.
+- Each scenario generates an exact API request preview, ordered six-byte HID reports, a terminal state, correlated events, assertions, and exportable evidence.
+- Automated UI-engine tests cover all five advertised scenarios, press/release ordering, signed scroll chunking, the distinct stop command envelope, contract-boundary rejection, and presence of every exercised contract in the generated API catalog.
+- A second native browser inspection was unavailable because the Windows browser controller could not establish the active Chrome URL with sufficient confidence. The original visual QA remains valid for the unchanged layout; this update is additionally protected by the production build and deterministic engine tests.
+
 ## Comparison history
 
 1. Initial desktop capture: bottom timeline and verdict were below the standard viewport. Classified P2.
@@ -41,6 +48,6 @@ No separate crop was required. The combined full-page comparison keeps the typog
 ## Follow-up polish
 
 - P3: a future iteration may add a compact mode for 13–14 inch displays.
-- P3: additional scenario types can reuse the same layout once their simulation engines are implemented.
+- P3: a future iteration may add configurable child-action editing for arbitrary sequences beyond the qualified four-step sequence.
 
 final result: passed

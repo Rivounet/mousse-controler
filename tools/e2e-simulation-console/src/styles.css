@@ -8,3 +8,4 @@
 
 @media(min-width:1151px){.workspace{min-height:530px}.scenario-list,.scenario-editor,.evidence-panel{padding:16px 22px}h3{margin:13px 0 7px}.command-row{margin-top:10px}.json-preview{height:118px}.timeline-section{min-height:205px}.timeline,.verdict{padding-top:14px;padding-bottom:14px}}
 .scenario:disabled{cursor:not-allowed;opacity:.62}.scenario:disabled:hover{background:transparent}
+.empty-parameters,.validation-error{display:flex;align-items:center;gap:8px;border-radius:5px;padding:10px 12px;font-size:12px}.empty-parameters{background:#eef8f1;color:#27613a}.validation-error{margin-top:10px;background:#fff2e2;color:#8c4c00}.evidence-panel dl{max-height:310px;overflow:auto}
