@@ -1,0 +1,46 @@
+# Design QA — E2E Simulation Console
+
+- Source visual truth: `C:\Users\Jerome\.codex\generated_images\01a218ef-0035-7c72-a772-c5ee3be35a7b\exec-96c42a98-abba-4ea2-bc1b-5146ca93a5eb.png`
+- Source dimensions: 1488 × 1058 px.
+- Browser-rendered implementation: `qa/implementation-full.png`.
+- Captured implementation dimensions: 949 × 2027 px, device scale factor 1.
+- Browser verification viewport: maximized Chrome, 1920 × 1032 outer pixels; the inline browser evidence shows the desktop three-column state before DevTools docking.
+- State: default `move_relative_confirmed`, then interactive run with `dx=-12`.
+- Density normalization: CSS pixel capture at 1×; the narrower saved full-page capture intentionally exercises the responsive stacked breakpoint.
+
+## Full-view comparison evidence
+
+The source and implementation were opened together in one comparison result. At desktop width, the implementation preserves the source hierarchy: dark simulation banner, contract scenarios, central parameter editor, right evidence inspector, event timeline, and global verdict. The responsive 949 px capture intentionally moves evidence, timeline, and verdict below the editor rather than compressing or clipping them.
+
+## Focused-region comparison evidence
+
+No separate crop was required. The combined full-page comparison keeps the typography, parameter grid, request preview, evidence fields, timeline, and export controls readable. Browser accessibility inspection separately confirmed every primary label and control.
+
+## Required fidelity surfaces
+
+- Fonts and typography: system UI stack matches the compact technical character of the source; monospace is reserved for parameter names, JSON, IDs, and HID bytes. Hierarchy and wrapping remain readable at desktop and responsive widths.
+- Spacing and layout rhythm: three-column desktop structure and bottom timeline/verdict match the source. Lightweight dividers replace unnecessary nested cards. Responsive stacking is intentional below 1150 px.
+- Colors and tokens: navy header, blue primary action, green evidence/pass states, amber warning, neutral surfaces, and low-contrast borders match the source direction. No gradients are used.
+- Image and icon fidelity: no raster imagery is required by the source. All visible interface icons come from Phosphor; no handwritten SVG, CSS drawing, emoji, or placeholder asset is used.
+- Copy and content: simulation-only wording is permanent and explicit. Contract version/counts come from the generated public catalog. The request, HID report, state timeline, evidence assertions, verdict, and exports are present.
+
+## Interaction and browser evidence
+
+- Primary scenario control tested in Chrome.
+- `dx` changed from `-10` to `-12`; execution updated the report from `00 F6 FF 00 00 00` to `00 F4 FF 00 00 00`, created a new correlation ID, and updated the final simulated position.
+- Public catalog loaded: version 1.0.0, 28 commands, 13 action types.
+- Browser console checked after the favicon correction: 0 errors.
+- JSON and Markdown export controls are present; no production or native transport endpoint exists in the frontend.
+
+## Comparison history
+
+1. Initial desktop capture: bottom timeline and verdict were below the standard viewport. Classified P2.
+2. Fix: reduced desktop workspace padding, JSON preview height, and vertical section budgets while preserving readable type.
+3. Post-fix evidence: timeline and verdict begin within the standard viewport; full-page capture retains all content without clipping. No actionable P0/P1/P2 remains.
+
+## Follow-up polish
+
+- P3: a future iteration may add a compact mode for 13–14 inch displays.
+- P3: additional scenario types can reuse the same layout once their simulation engines are implemented.
+
+final result: passed

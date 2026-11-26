@@ -1,0 +1,4394 @@
+{
+  "action_execution": {
+    "anti_replay": {
+      "default_retention_seconds": 2592000,
+      "expiry": "Après la rétention configurée et seulement lorsque l'état a été évincé.",
+      "runtime_value": "capabilities.action_id_retention_seconds"
+    },
+    "states": {
+      "ACCEPTED": "Action validée et placée dans la file.",
+      "CANCELLED": "Action annulée.",
+      "CONFIRMED": "Effet confirmé par une observation indépendante.",
+      "EXECUTED": "Effet demandé émis, sans confirmation applicative implicite.",
+      "FAILED": "Échec établi avant effet non idempotent ambigu.",
+      "RUNNING": "Exécution commencée.",
+      "UNKNOWN": "Un effet non idempotent a pu être émis; aucun rejeu automatique."
+    }
+  },
+  "action_types": [
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Déplacement relatif brut en unités HID.",
+      "dynamic_constraints": [
+        "La transformation Windows du pointeur peut modifier l'amplitude écran observée."
+      ],
+      "effects": [
+        "Émet un rapport HID relatif; les unités HID ne sont pas des pixels écran."
+      ],
+      "errors": [
+        "MOVE_UNCERTAIN",
+        "ACTION_FAILED"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "dx": 5,
+          "dy": -3,
+          "kind": "move_relative"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "move_relative",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "dx": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Delta X en unités HID.",
+          "required": true,
+          "type": "integer"
+        },
+        "dy": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Delta Y en unités HID.",
+          "required": true,
+          "type": "integer"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "move_relative"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Déplacement relatif en pixels avec confirmation distante.",
+      "dynamic_constraints": [
+        "La cible est calculée depuis une mesure PositionAgent fraîche et indépendante.",
+        "La confirmation n'est produite qu'après observation de la cible dans la tolérance."
+      ],
+      "effects": [
+        "Peut émettre plusieurs rapports HID relatifs strictement bornés."
+      ],
+      "errors": [
+        "POSITION_FEEDBACK_UNAVAILABLE",
+        "POSITION_FEEDBACK_FAILURE",
+        "POSITION_STAGNATION",
+        "POSITION_OSCILLATION",
+        "POSITION_NO_PROGRESS",
+        "POSITION_ITERATION_LIMIT",
+        "POSITION_MOVEMENT_LIMIT",
+        "POSITION_DEADLINE",
+        "POSITION_SESSION_CHANGED",
+        "POSITION_TOPOLOGY_CHANGED",
+        "POSITION_EMISSION_UNCERTAIN",
+        "POSITION_INTERRUPTED"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "dx": 10,
+          "dy": 0,
+          "kind": "move_relative_confirmed",
+          "tolerance_px": 0
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "move_relative_confirmed",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "dx": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Delta X cible en pixels écran.",
+          "required": true,
+          "type": "integer"
+        },
+        "dy": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Delta Y cible en pixels écran.",
+          "required": true,
+          "type": "integer"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "feedback_timeout_seconds": {
+          "constraints": {
+            "maximum": 5,
+            "minimum": 0.01
+          },
+          "default": 0.25,
+          "description": "Délai maximal d'une observation indépendante.",
+          "required": false,
+          "type": "number"
+        },
+        "kind": {
+          "allowed_values": [
+            "move_relative_confirmed"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_age_ms": {
+          "constraints": {
+            "maximum": 5000,
+            "minimum": 1
+          },
+          "default": 150,
+          "description": "Âge maximal d'une mesure de position.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "constraints": {
+            "maximum": 256,
+            "minimum": 1
+          },
+          "default": 64,
+          "description": "Nombre maximal de corrections.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_step": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": 1
+          },
+          "default": 48,
+          "description": "Amplitude HID maximale par correction.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_total_movement": {
+          "constraints": {
+            "maximum": 262144,
+            "minimum_exclusive": 0
+          },
+          "description": "Somme maximale des amplitudes HID commandées.",
+          "required": false,
+          "type": "number"
+        },
+        "no_progress_limit": {
+          "constraints": {
+            "maximum": 64,
+            "minimum": 1
+          },
+          "default": 8,
+          "description": "Nombre maximal de corrections sans amélioration.",
+          "required": false,
+          "type": "integer"
+        },
+        "oscillation_limit": {
+          "constraints": {
+            "maximum": 32,
+            "minimum": 1
+          },
+          "default": 3,
+          "description": "Nombre maximal de retours cycliques sans progrès.",
+          "required": false,
+          "type": "integer"
+        },
+        "stagnation_limit": {
+          "constraints": {
+            "maximum": 32,
+            "minimum": 1
+          },
+          "default": 3,
+          "description": "Nombre maximal d'observations sans déplacement.",
+          "required": false,
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "constraints": {
+            "minimum_exclusive": 0
+          },
+          "default": 5.0,
+          "description": "Délai de positionnement.",
+          "required": false,
+          "type": "number"
+        },
+        "tolerance_px": {
+          "constraints": {
+            "minimum": 0
+          },
+          "default": 0,
+          "description": "Tolérance de confirmation.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Positionnement absolu avec confirmation distante.",
+      "dynamic_constraints": [
+        "La position distante doit être fraîche et la cible sur la topologie physique.",
+        "Toute émission suivie d'un résultat incertain interdit le rejeu automatique."
+      ],
+      "effects": [
+        "Peut émettre plusieurs rapports HID relatifs."
+      ],
+      "errors": [
+        "POSITION_FEEDBACK_UNAVAILABLE",
+        "POSITION_FEEDBACK_FAILURE",
+        "POSITION_STAGNATION",
+        "POSITION_OSCILLATION",
+        "POSITION_NO_PROGRESS",
+        "POSITION_ITERATION_LIMIT",
+        "POSITION_MOVEMENT_LIMIT",
+        "POSITION_DEADLINE",
+        "POSITION_SESSION_CHANGED",
+        "POSITION_TOPOLOGY_CHANGED",
+        "POSITION_EMISSION_UNCERTAIN",
+        "POSITION_INTERRUPTED"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "kind": "move_to",
+          "x": 100,
+          "y": 200
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "move_to",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "feedback_timeout_seconds": {
+          "constraints": {
+            "maximum": 5,
+            "minimum": 0.01
+          },
+          "default": 0.25,
+          "description": "Délai maximal d'une observation indépendante.",
+          "required": false,
+          "type": "number"
+        },
+        "kind": {
+          "allowed_values": [
+            "move_to"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_age_ms": {
+          "constraints": {
+            "maximum": 5000,
+            "minimum": 1
+          },
+          "default": 150,
+          "description": "Âge maximal d'une mesure de position.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "constraints": {
+            "maximum": 256,
+            "minimum": 1
+          },
+          "default": 64,
+          "description": "Nombre maximal de corrections.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_step": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": 1
+          },
+          "default": 48,
+          "description": "Amplitude HID maximale par correction.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_total_movement": {
+          "constraints": {
+            "maximum": 262144,
+            "minimum_exclusive": 0
+          },
+          "description": "Somme maximale des amplitudes HID commandées.",
+          "required": false,
+          "type": "number"
+        },
+        "no_progress_limit": {
+          "constraints": {
+            "maximum": 64,
+            "minimum": 1
+          },
+          "default": 8,
+          "description": "Nombre maximal de corrections sans amélioration.",
+          "required": false,
+          "type": "integer"
+        },
+        "oscillation_limit": {
+          "constraints": {
+            "maximum": 32,
+            "minimum": 1
+          },
+          "default": 3,
+          "description": "Nombre maximal de retours cycliques sans progrès.",
+          "required": false,
+          "type": "integer"
+        },
+        "stagnation_limit": {
+          "constraints": {
+            "maximum": 32,
+            "minimum": 1
+          },
+          "default": 3,
+          "description": "Nombre maximal d'observations sans déplacement.",
+          "required": false,
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "constraints": {
+            "minimum_exclusive": 0
+          },
+          "default": 5.0,
+          "description": "Délai de positionnement.",
+          "required": false,
+          "type": "number"
+        },
+        "tolerance_px": {
+          "constraints": {
+            "minimum": 0
+          },
+          "default": 2,
+          "description": "Tolérance de confirmation.",
+          "required": false,
+          "type": "integer"
+        },
+        "x": {
+          "description": "Coordonnée physique X.",
+          "required": true,
+          "type": "integer"
+        },
+        "y": {
+          "description": "Coordonnée physique Y.",
+          "required": true,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Un ou plusieurs clics d'un bouton.",
+      "dynamic_constraints": [],
+      "effects": [
+        "Émet des rapports HID d'appui et relâchement."
+      ],
+      "errors": [
+        "CLICK_UNCERTAIN"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "button": "left",
+          "count": 1,
+          "kind": "click"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "click",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "button": {
+          "allowed_values": [
+            "left",
+            "right",
+            "middle",
+            "back",
+            "forward",
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": "left",
+          "description": "Nom ou bit d'un bouton.",
+          "required": false,
+          "type": "string_or_integer"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "count": {
+          "constraints": {
+            "maximum": 20,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre de clics.",
+          "required": false,
+          "type": "integer"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "hold_seconds": {
+          "constraints": {
+            "maximum": 30,
+            "minimum": 0
+          },
+          "default": 0.04,
+          "description": "Durée d'appui.",
+          "required": false,
+          "type": "number"
+        },
+        "interval_seconds": {
+          "constraints": {
+            "maximum": 5,
+            "minimum": 0
+          },
+          "default": 0.08,
+          "description": "Intervalle entre clics.",
+          "required": false,
+          "type": "number"
+        },
+        "kind": {
+          "allowed_values": [
+            "click"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Appuie un masque de boutons.",
+      "dynamic_constraints": [],
+      "effects": [
+        "Émet un rapport HID de boutons."
+      ],
+      "errors": [
+        "BUTTON_UNCERTAIN"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "button": "left",
+          "kind": "press"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "press",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "button": {
+          "allowed_values": [
+            "left",
+            "right",
+            "middle",
+            "back",
+            "forward",
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": "left",
+          "description": "Nom ou bit d'un bouton.",
+          "required": false,
+          "type": "string_or_integer"
+        },
+        "buttons": {
+          "constraints": {
+            "min_items": 1
+          },
+          "description": "Liste non vide de noms/bits de boutons.",
+          "required": false,
+          "type": "array"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "press"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "mask": {
+          "constraints": {
+            "maximum": 31,
+            "minimum": 1
+          },
+          "description": "Masque combiné des cinq boutons.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Relâche un masque de boutons.",
+      "dynamic_constraints": [],
+      "effects": [
+        "Émet un rapport HID de boutons."
+      ],
+      "errors": [
+        "BUTTON_UNCERTAIN"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "button": "left",
+          "kind": "release"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "release",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "button": {
+          "allowed_values": [
+            "left",
+            "right",
+            "middle",
+            "back",
+            "forward",
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": "left",
+          "description": "Nom ou bit d'un bouton.",
+          "required": false,
+          "type": "string_or_integer"
+        },
+        "buttons": {
+          "constraints": {
+            "min_items": 1
+          },
+          "description": "Liste non vide de noms/bits de boutons.",
+          "required": false,
+          "type": "array"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "release"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "mask": {
+          "constraints": {
+            "maximum": 31,
+            "minimum": 1
+          },
+          "description": "Masque combiné des cinq boutons.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Maintient puis relâche des boutons.",
+      "dynamic_constraints": [],
+      "effects": [
+        "Émet des rapports HID d'appui et relâchement."
+      ],
+      "errors": [
+        "BUTTON_UNCERTAIN"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "button": "left",
+          "duration_seconds": 0.2,
+          "kind": "hold"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "hold",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "button": {
+          "allowed_values": [
+            "left",
+            "right",
+            "middle",
+            "back",
+            "forward",
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": "left",
+          "description": "Nom ou bit d'un bouton.",
+          "required": false,
+          "type": "string_or_integer"
+        },
+        "buttons": {
+          "constraints": {
+            "min_items": 1
+          },
+          "description": "Liste non vide de noms/bits de boutons.",
+          "required": false,
+          "type": "array"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "duration_seconds": {
+          "constraints": {
+            "maximum": 30,
+            "minimum": 0
+          },
+          "description": "Durée du maintien.",
+          "required": true,
+          "type": "number"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "hold"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "mask": {
+          "constraints": {
+            "maximum": 31,
+            "minimum": 1
+          },
+          "description": "Masque combiné des cinq boutons.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Glisser-déposer vers une position absolue.",
+      "dynamic_constraints": [
+        "La cible doit appartenir à la topologie physique."
+      ],
+      "effects": [
+        "Appuie, déplace le pointeur puis relâche via HID."
+      ],
+      "errors": [
+        "DRAG_UNCERTAIN"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "button": "left",
+          "kind": "drag",
+          "x": 100,
+          "y": 200
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "drag",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "button": {
+          "allowed_values": [
+            "left",
+            "right",
+            "middle",
+            "back",
+            "forward",
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": "left",
+          "description": "Nom ou bit d'un bouton.",
+          "required": false,
+          "type": "string_or_integer"
+        },
+        "buttons": {
+          "constraints": {
+            "min_items": 1
+          },
+          "description": "Liste non vide de noms/bits de boutons.",
+          "required": false,
+          "type": "array"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "drag"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "mask": {
+          "constraints": {
+            "maximum": 31,
+            "minimum": 1
+          },
+          "description": "Masque combiné des cinq boutons.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "constraints": {
+            "minimum_exclusive": 0
+          },
+          "default": 5.0,
+          "description": "Délai de positionnement.",
+          "required": false,
+          "type": "number"
+        },
+        "tolerance_px": {
+          "constraints": {
+            "minimum": 0
+          },
+          "default": 2,
+          "description": "Tolérance de confirmation.",
+          "required": false,
+          "type": "integer"
+        },
+        "x": {
+          "description": "Coordonnée physique X.",
+          "required": true,
+          "type": "integer"
+        },
+        "y": {
+          "description": "Coordonnée physique Y.",
+          "required": true,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Déplace avec un ou plusieurs boutons maintenus.",
+      "dynamic_constraints": [
+        "Fournir x et y ensemble, ou dx et dy ensemble."
+      ],
+      "effects": [
+        "Appuie, déplace puis relâche via HID."
+      ],
+      "errors": [
+        "DRAG_UNCERTAIN"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "button": "left",
+          "dx": 5,
+          "dy": 0,
+          "kind": "move_with_buttons"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "move_with_buttons",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "button": {
+          "allowed_values": [
+            "left",
+            "right",
+            "middle",
+            "back",
+            "forward",
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "default": "left",
+          "description": "Nom ou bit d'un bouton.",
+          "required": false,
+          "type": "string_or_integer"
+        },
+        "buttons": {
+          "constraints": {
+            "min_items": 1
+          },
+          "description": "Liste non vide de noms/bits de boutons.",
+          "required": false,
+          "type": "array"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "dx": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Delta X en mode relatif.",
+          "required": false,
+          "type": "integer"
+        },
+        "dy": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Delta Y en mode relatif.",
+          "required": false,
+          "type": "integer"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "move_with_buttons"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "mask": {
+          "constraints": {
+            "maximum": 31,
+            "minimum": 1
+          },
+          "description": "Masque combiné des cinq boutons.",
+          "required": false,
+          "type": "integer"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "constraints": {
+            "minimum_exclusive": 0
+          },
+          "default": 5.0,
+          "description": "Délai de positionnement.",
+          "required": false,
+          "type": "number"
+        },
+        "tolerance_px": {
+          "constraints": {
+            "minimum": 0
+          },
+          "default": 2,
+          "description": "Tolérance de confirmation.",
+          "required": false,
+          "type": "integer"
+        },
+        "x": {
+          "description": "Coordonnée X en mode absolu.",
+          "required": false,
+          "type": "integer"
+        },
+        "y": {
+          "description": "Coordonnée Y en mode absolu.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Défilement borné ou continu.",
+      "dynamic_constraints": [
+        "Le descripteur appairé ne permet actuellement que l'axe vertical."
+      ],
+      "effects": [
+        "Peut émettre jusqu'à 500 rapports HID de molette."
+      ],
+      "errors": [
+        "CAPABILITY_UNAVAILABLE",
+        "SCROLL_UNCERTAIN",
+        "ACTION_LIMIT"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "delta": -3,
+          "kind": "scroll"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "scroll",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "axis": {
+          "allowed_values": [
+            "vertical",
+            "horizontal"
+          ],
+          "default": "vertical",
+          "description": "Axe demandé.",
+          "required": false,
+          "type": "string"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "delta": {
+          "constraints": {
+            "maximum": 63500,
+            "minimum": -63500
+          },
+          "default": 0,
+          "description": "Delta total du mode borné.",
+          "required": false,
+          "type": "integer"
+        },
+        "duration_seconds": {
+          "constraints": {
+            "maximum": 30,
+            "minimum_exclusive": 0
+          },
+          "description": "Durée du mode continu.",
+          "required": false,
+          "type": "number"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "interval_seconds": {
+          "constraints": {
+            "maximum": 5,
+            "minimum": 0.01
+          },
+          "default": 0.05,
+          "description": "Intervalle du mode continu.",
+          "required": false,
+          "type": "number"
+        },
+        "kind": {
+          "allowed_values": [
+            "scroll"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        },
+        "step": {
+          "constraints": {
+            "maximum": 127,
+            "minimum": -127,
+            "not": 0
+          },
+          "default": 1,
+          "description": "Pas HID non nul du mode continu.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Attend une durée sans effet HID.",
+      "dynamic_constraints": [],
+      "effects": [
+        "Aucun effet HID."
+      ],
+      "errors": [
+        "INVALID_ACTION",
+        "ACTION_FAILED"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "duration_seconds": 0.1,
+          "kind": "wait"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "wait",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "duration_seconds": {
+          "constraints": {
+            "maximum": 300,
+            "minimum": 0
+          },
+          "description": "Durée d'attente.",
+          "required": true,
+          "type": "number"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "wait"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Attend une commande action_continue.",
+      "dynamic_constraints": [
+        "action_continue doit viser l'action active avant l'échéance."
+      ],
+      "effects": [
+        "Aucun effet HID."
+      ],
+      "errors": [
+        "WAIT_TIMEOUT"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "kind": "wait_command",
+          "timeout_seconds": 30
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "wait_command",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "wait_command"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "constraints": {
+            "maximum": 3600,
+            "minimum": 0.1
+          },
+          "default": 300,
+          "description": "Délai maximal.",
+          "required": false,
+          "type": "number"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "action_type",
+      "contract_version": "1.0.0",
+      "description": "Exécute une liste ordonnée d'actions avancées.",
+      "dynamic_constraints": [
+        "Chaque enfant est validé avec son propre contrat et reçoit un identifiant anti-rejeu."
+      ],
+      "effects": [
+        "Cumule les effets des actions enfants."
+      ],
+      "errors": [
+        "SEQUENCE_CHILD_FAILED",
+        "INVALID_ACTION"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request_fragment": {
+          "actions": [
+            {
+              "duration_seconds": 0.1,
+              "kind": "wait"
+            }
+          ],
+          "kind": "sequence"
+        },
+        "result": {
+          "state": "EXECUTED"
+        }
+      },
+      "name": "sequence",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant optionnel d'une action enfant.",
+          "required": false,
+          "type": "string"
+        },
+        "actions": {
+          "constraints": {
+            "max_items": 256,
+            "min_items": 1
+          },
+          "description": "Actions enfants.",
+          "required": true,
+          "type": "array"
+        },
+        "capture": {
+          "description": "Capture avant/après optionnelle pour les actions souris.",
+          "properties": {
+            "after": {
+              "default": false,
+              "type": "boolean"
+            },
+            "before": {
+              "default": false,
+              "type": "boolean"
+            },
+            "retention_seconds": {
+              "default": 86400,
+              "maximum": 2592000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "timeout_seconds": {
+              "default": 8.0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        },
+        "error_policy": {
+          "allowed_values": [
+            "stop",
+            "retry",
+            "continue"
+          ],
+          "default": "stop",
+          "description": "Politique en cas d'échec.",
+          "required": false,
+          "type": "string"
+        },
+        "kind": {
+          "allowed_values": [
+            "sequence"
+          ],
+          "description": "Discriminant du type d'action.",
+          "required": true,
+          "type": "string"
+        },
+        "max_attempts": {
+          "conditional_default": {
+            "value": 2,
+            "when": {
+              "error_policy": "retry"
+            }
+          },
+          "constraints": {
+            "maximum": 3,
+            "minimum": 1
+          },
+          "default": 1,
+          "description": "Nombre maximal de tentatives.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "action_type",
+      "response": {
+        "terminal_states": [
+          "EXECUTED",
+          "CONFIRMED",
+          "FAILED",
+          "UNKNOWN",
+          "CANCELLED"
+        ],
+        "type": "action_record"
+      },
+      "static_constraints": [
+        "max_attempts est compris entre 1 et 3.",
+        "La capture, si présente, utilise une rétention de 0 à 2592000 secondes."
+      ]
+    }
+  ],
+  "categories": [
+    "actions",
+    "bluetooth",
+    "captures",
+    "discovery",
+    "mouse_legacy",
+    "position",
+    "sequences",
+    "supervision"
+  ],
+  "commands": [
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "discovery",
+      "contract_version": "1.0.0",
+      "description": "Découvre les commandes, types d'actions et événements WebSocket.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [
+        "unknown catalog command",
+        "unknown catalog category",
+        "invalid catalog section"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "category": "actions",
+            "include": [
+              "commands",
+              "action_types"
+            ]
+          },
+          "command": "api_catalog",
+          "command_id": "example-api_catalog",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "action_types": [],
+          "command": "api_catalog",
+          "commands": [],
+          "contract_version": "1.0.0",
+          "counts": {
+            "action_types": 12,
+            "commands": 8,
+            "websocket_events": 0
+          }
+        }
+      },
+      "name": "api_catalog",
+      "parameters": {
+        "category": {
+          "description": "Catégorie exacte à filtrer.",
+          "required": false,
+          "type": "string"
+        },
+        "include": {
+          "allowed_values": [
+            "commands",
+            "action_types",
+            "websocket_events"
+          ],
+          "constraints": {
+            "min_items": 1,
+            "unique_items": true
+          },
+          "default": [
+            "commands",
+            "action_types",
+            "websocket_events"
+          ],
+          "description": "Sections à inclure.",
+          "required": false,
+          "type": "array"
+        },
+        "name": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Nom exact d'une commande à rechercher.",
+          "required": false,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "action_types": [],
+          "command": "api_catalog",
+          "commands": [],
+          "contract_version": "1.0.0",
+          "counts": {
+            "action_types": 12,
+            "commands": 8,
+            "websocket_events": 0
+          }
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "bluetooth",
+      "contract_version": "1.0.0",
+      "description": "Démarre l'annonce Bluetooth HOGP.",
+      "dynamic_constraints": [
+        "Le transport Bluetooth doit accepter la demande d'annonce."
+      ],
+      "effects": [
+        "Démarre ou redémarre l'annonce Bluetooth."
+      ],
+      "errors": [
+        "transport unavailable"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "advertise_start",
+          "command_id": "example-advertise_start",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "advertise_start"
+        }
+      },
+      "name": "advertise_start",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "advertise_start"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "bluetooth",
+      "contract_version": "1.0.0",
+      "description": "Retourne l'état du transport Bluetooth.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [
+        "transport status is unavailable"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "transport_status",
+          "command_id": "example-transport_status",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "transport_status",
+          "status": {}
+        }
+      },
+      "name": "transport_status",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "transport_status",
+          "status": {}
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "position",
+      "contract_version": "1.0.0",
+      "description": "Retourne la dernière position distante utilisable.",
+      "dynamic_constraints": [
+        "La position doit être disponible et âgée d'au plus 5000 ms."
+      ],
+      "effects": [],
+      "errors": [
+        "position unavailable",
+        "position stale"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "position_status",
+          "command_id": "example-position_status",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "position_status",
+          "position": {
+            "age_ms": 12.5,
+            "observed_at_unix_ms": 1700000000000,
+            "sequence": 4,
+            "session_id": "session",
+            "topology_generation": 1,
+            "x": 100,
+            "y": 200
+          }
+        }
+      },
+      "name": "position_status",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "position_status",
+          "position": {
+            "age_ms": 12.5,
+            "observed_at_unix_ms": 1700000000000,
+            "sequence": 4,
+            "session_id": "session",
+            "topology_generation": 1,
+            "x": 100,
+            "y": 200
+          }
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "position",
+      "contract_version": "1.0.0",
+      "description": "Retourne les métriques du récepteur de position.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [
+        "position metrics are unavailable"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "position_metrics",
+          "command_id": "example-position_metrics",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "position_metrics",
+          "metrics": {}
+        }
+      },
+      "name": "position_metrics",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "position_metrics",
+          "metrics": {}
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "mouse_legacy",
+      "contract_version": "1.0.0",
+      "description": "Déplace le pointeur d'un delta relatif (commande historique).",
+      "dynamic_constraints": [
+        "Le contrôleur et le transport HID doivent être opérationnels."
+      ],
+      "effects": [
+        "Peut émettre un rapport HID de mouvement."
+      ],
+      "errors": [
+        "missing parameter",
+        "controller stopped",
+        "transport failure"
+      ],
+      "events": [
+        "state"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "dx": 5,
+            "dy": -3
+          },
+          "command": "move",
+          "command_id": "example-move",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "move"
+        }
+      },
+      "name": "move",
+      "parameters": {
+        "dx": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Déplacement horizontal relatif.",
+          "required": true,
+          "type": "integer"
+        },
+        "dy": {
+          "constraints": {
+            "maximum": 32767,
+            "minimum": -32768
+          },
+          "description": "Déplacement vertical relatif.",
+          "required": true,
+          "type": "integer"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "move"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "mouse_legacy",
+      "contract_version": "1.0.0",
+      "description": "Effectue un clic (commande historique).",
+      "dynamic_constraints": [
+        "Le transport HID doit être opérationnel."
+      ],
+      "effects": [
+        "Peut émettre deux rapports HID de bouton."
+      ],
+      "errors": [
+        "invalid button",
+        "controller stopped",
+        "transport failure"
+      ],
+      "events": [
+        "state"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "button_bit": 1
+          },
+          "command": "click",
+          "command_id": "example-click",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "click"
+        }
+      },
+      "name": "click",
+      "parameters": {
+        "button_bit": {
+          "allowed_values": [
+            1,
+            2,
+            4,
+            8,
+            16
+          ],
+          "description": "Bit du bouton HID.",
+          "required": true,
+          "type": "integer"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "click"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "mouse_legacy",
+      "contract_version": "1.0.0",
+      "description": "Fixe le masque des boutons (commande historique).",
+      "dynamic_constraints": [],
+      "effects": [
+        "Peut émettre un rapport HID de bouton."
+      ],
+      "errors": [
+        "invalid mask",
+        "controller stopped",
+        "transport failure"
+      ],
+      "events": [
+        "state"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "mask": 0
+          },
+          "command": "buttons",
+          "command_id": "example-buttons",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "buttons"
+        }
+      },
+      "name": "buttons",
+      "parameters": {
+        "mask": {
+          "constraints": {
+            "maximum": 31,
+            "minimum": 0
+          },
+          "description": "Masque HID cinq boutons.",
+          "required": true,
+          "type": "integer"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "buttons"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "mouse_legacy",
+      "contract_version": "1.0.0",
+      "description": "Fait défiler verticalement (commande historique).",
+      "dynamic_constraints": [],
+      "effects": [
+        "Peut émettre un rapport HID de molette."
+      ],
+      "errors": [
+        "invalid delta",
+        "controller stopped",
+        "transport failure"
+      ],
+      "events": [
+        "state"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "delta": -1
+          },
+          "command": "scroll",
+          "command_id": "example-scroll",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "scroll"
+        }
+      },
+      "name": "scroll",
+      "parameters": {
+        "delta": {
+          "constraints": {
+            "maximum": 127,
+            "minimum": -127
+          },
+          "description": "Delta vertical HID.",
+          "required": true,
+          "type": "integer"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "scroll"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "supervision",
+      "contract_version": "1.0.0",
+      "description": "Déclenche l'arrêt d'urgence et relâche les boutons.",
+      "dynamic_constraints": [
+        "Best effort si le transport est déjà défaillant."
+      ],
+      "effects": [
+        "Annule les actions actives et relâche les boutons HID."
+      ],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "stop",
+          "command_id": "example-stop",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "stop"
+        }
+      },
+      "name": "stop",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "stop"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "supervision",
+      "contract_version": "1.0.0",
+      "description": "Retourne les capacités d'action et du descripteur HID.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "capabilities",
+          "command_id": "example-capabilities",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "capabilities": {
+            "buttons": {
+              "back": 8,
+              "forward": 16,
+              "left": 1,
+              "middle": 4,
+              "right": 2
+            },
+            "horizontal_wheel": false,
+            "vertical_wheel": true
+          },
+          "command": "capabilities"
+        }
+      },
+      "name": "capabilities",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "capabilities": {
+            "buttons": {
+              "back": 8,
+              "forward": 16,
+              "left": 1,
+              "middle": 4,
+              "right": 2
+            },
+            "horizontal_wheel": false,
+            "vertical_wheel": true
+          },
+          "command": "capabilities"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Valide et soumet une action avancée.",
+      "dynamic_constraints": [
+        "L'identifiant ne doit pas avoir été accepté pendant la durée de rétention.",
+        "Le moteur d'actions et sa file doivent être disponibles."
+      ],
+      "effects": [
+        "Ajoute une action à la file d'exécution; selon son type, elle peut produire du HID ou une capture."
+      ],
+      "errors": [
+        "unknown action kind",
+        "invalid action",
+        "duplicate action id",
+        "action queue capacity exceeded"
+      ],
+      "events": [
+        "state",
+        "retry",
+        "capture",
+        "result"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action": {
+              "duration_seconds": 0.1,
+              "kind": "wait"
+            },
+            "action_id": "action-example"
+          },
+          "command": "action_submit",
+          "command_id": "example-action_submit",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "action": {
+            "action_id": "action-example",
+            "kind": "wait",
+            "state": "ACCEPTED"
+          },
+          "command": "action_submit"
+        }
+      },
+      "name": "action_submit",
+      "parameters": {
+        "action": {
+          "description": "Spécification d'un type d'action catalogué.",
+          "required": true,
+          "type": "object"
+        },
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant client optionnel et anti-rejeu.",
+          "required": false,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "action": {
+            "action_id": "action-example",
+            "kind": "wait",
+            "state": "ACCEPTED"
+          },
+          "command": "action_submit"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Retourne l'état courant d'une action.",
+      "dynamic_constraints": [
+        "L'action doit exister dans le registre actif."
+      ],
+      "effects": [],
+      "errors": [
+        "unknown action id",
+        "unknown or completed action id"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action_id": "action-example"
+          },
+          "command": "action_status",
+          "command_id": "example-action_status",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "action": {},
+          "command": "action_status"
+        }
+      },
+      "name": "action_status",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de l'action.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "action": {},
+          "command": "action_status"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Demande l'annulation d'une action.",
+      "dynamic_constraints": [
+        "L'action doit exister dans le registre actif."
+      ],
+      "effects": [],
+      "errors": [
+        "unknown action id",
+        "unknown or completed action id"
+      ],
+      "events": [
+        "state"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action_id": "action-example"
+          },
+          "command": "action_cancel",
+          "command_id": "example-action_cancel",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "action": {},
+          "command": "action_cancel"
+        }
+      },
+      "name": "action_cancel",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de l'action.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "action": {},
+          "command": "action_cancel"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Met en pause une action active.",
+      "dynamic_constraints": [
+        "L'action doit exister dans le registre actif."
+      ],
+      "effects": [],
+      "errors": [
+        "unknown action id",
+        "unknown or completed action id"
+      ],
+      "events": [
+        "control"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action_id": "action-example"
+          },
+          "command": "action_pause",
+          "command_id": "example-action_pause",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "action_pause",
+          "event": {}
+        }
+      },
+      "name": "action_pause",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de l'action.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "action_pause",
+          "event": {}
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Reprend une action en pause.",
+      "dynamic_constraints": [
+        "L'action doit exister dans le registre actif."
+      ],
+      "effects": [],
+      "errors": [
+        "unknown action id",
+        "unknown or completed action id"
+      ],
+      "events": [
+        "control"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action_id": "action-example"
+          },
+          "command": "action_resume",
+          "command_id": "example-action_resume",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "action_resume",
+          "event": {}
+        }
+      },
+      "name": "action_resume",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de l'action.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "action_resume",
+          "event": {}
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Débloque une action wait_command.",
+      "dynamic_constraints": [
+        "L'action doit exister dans le registre actif."
+      ],
+      "effects": [],
+      "errors": [
+        "unknown action id",
+        "unknown or completed action id"
+      ],
+      "events": [
+        "control"
+      ],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action_id": "action-example"
+          },
+          "command": "action_continue",
+          "command_id": "example-action_continue",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "action_continue",
+          "event": {}
+        }
+      },
+      "name": "action_continue",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de l'action.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "action_continue",
+          "event": {}
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Liste les actions du registre actif.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [
+        "invalid action list limit"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "limit": 20
+          },
+          "command": "action_list",
+          "command_id": "example-action_list",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "actions": [],
+          "command": "action_list"
+        }
+      },
+      "name": "action_list",
+      "parameters": {
+        "limit": {
+          "constraints": {
+            "maximum": 500,
+            "minimum": 1
+          },
+          "default": 100,
+          "description": "Nombre maximal d'éléments retournés.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "actions": [],
+          "command": "action_list"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "actions",
+      "contract_version": "1.0.0",
+      "description": "Lit l'historique récent des événements d'action.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [
+        "invalid history limit"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "limit": 20
+          },
+          "command": "action_events",
+          "command_id": "example-action_events",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "action_events",
+          "events": []
+        }
+      },
+      "name": "action_events",
+      "parameters": {
+        "after_event_id": {
+          "description": "Curseur d'événement optionnel.",
+          "required": false,
+          "type": "string"
+        },
+        "limit": {
+          "constraints": {
+            "maximum": 500,
+            "minimum": 1
+          },
+          "default": 100,
+          "description": "Nombre maximal d'éléments retournés.",
+          "required": false,
+          "type": "integer"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "action_events",
+          "events": []
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "captures",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "captures",
+      "contract_version": "1.0.0",
+      "description": "Liste les captures associées à une action.",
+      "dynamic_constraints": [],
+      "effects": [],
+      "errors": [
+        "capture subsystem is unavailable"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "action_id": "action-example"
+          },
+          "command": "capture_status",
+          "command_id": "example-capture_status",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "captures": [],
+          "command": "capture_status"
+        }
+      },
+      "name": "capture_status",
+      "parameters": {
+        "action_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de l'action.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "captures": [],
+          "command": "capture_status"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": "captures",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "captures",
+      "contract_version": "1.0.0",
+      "description": "Supprime de manière contrôlée une capture identifiée.",
+      "dynamic_constraints": [
+        "DELETED n'est retourné que lorsque l'absence du fichier est établie."
+      ],
+      "effects": [
+        "Peut supprimer le fichier de capture désigné."
+      ],
+      "errors": [
+        "unknown capture id",
+        "capture deletion failed"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "capture_id": "capture-example"
+          },
+          "command": "capture_delete",
+          "command_id": "example-capture_delete",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "capture": {
+            "capture_id": "capture-example",
+            "state": "DELETED"
+          },
+          "command": "capture_delete"
+        }
+      },
+      "name": "capture_delete",
+      "parameters": {
+        "capture_id": {
+          "constraints": {
+            "max_length": 128,
+            "min_length": 1
+          },
+          "description": "Identifiant de capture.",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "capture": {
+            "capture_id": "capture-example",
+            "state": "DELETED"
+          },
+          "command": "capture_delete"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Démarre une séquence géométrique de cibles.",
+      "dynamic_constraints": [
+        "Une seule séquence non terminale peut être active.",
+        "Les zones doivent appartenir à la topologie physique."
+      ],
+      "effects": [
+        "Peut déplacer le pointeur via le contrôleur HID."
+      ],
+      "errors": [
+        "a sequence is already active",
+        "unknown zone type",
+        "invalid trajectory sampling"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {
+            "seed": 7,
+            "steps": [
+              {
+                "wait_mode": "automatic",
+                "wait_seconds": 0,
+                "zone": {
+                  "height": 80,
+                  "type": "rectangle",
+                  "width": 100,
+                  "x": 10,
+                  "y": 10
+                }
+              }
+            ]
+          },
+          "command": "sequence_start",
+          "command_id": "example-sequence_start",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "sequence_start"
+        }
+      },
+      "name": "sequence_start",
+      "parameters": {
+        "seed": {
+          "description": "Graine déterministe optionnelle.",
+          "required": false,
+          "type": "integer"
+        },
+        "steps": {
+          "constraints": {
+            "min_items": 1
+          },
+          "description": "Étapes géométriques à exécuter.",
+          "item_contract": {
+            "wait_mode": {
+              "allowed_values": [
+                "automatic",
+                "commanded"
+              ],
+              "default": "automatic"
+            },
+            "wait_seconds": {
+              "default": 0,
+              "type": "number"
+            },
+            "zone": "rectangle(x,y,width,height), circle(center_x,center_y,radius) ou polygon(vertices)"
+          },
+          "required": true,
+          "type": "array"
+        },
+        "trajectory": {
+          "description": "Configuration optionnelle de trajectoire.",
+          "properties": {
+            "curvature": {
+              "default": 0.12,
+              "maximum": 0.5,
+              "minimum": -0.5,
+              "type": "number"
+            },
+            "maximum_points": {
+              "default": 10,
+              "type": "integer"
+            },
+            "micro_variation_px": {
+              "default": 1,
+              "maximum": 3,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "minimum_points": {
+              "default": 3,
+              "minimum": 2,
+              "type": "integer"
+            },
+            "spacing_px": {
+              "default": 32.0,
+              "minimum_exclusive": 0,
+              "type": "number"
+            },
+            "speed_variation": {
+              "default": 0.04,
+              "maximum": 0.15,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": false,
+          "type": "object"
+        }
+      },
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "sequence_start"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Met en pause la séquence active.",
+      "dynamic_constraints": [
+        "Une séquence doit être active."
+      ],
+      "effects": [
+        "Modifie l'état de la séquence active."
+      ],
+      "errors": [
+        "no sequence"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "sequence_pause",
+          "command_id": "example-sequence_pause",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "sequence_pause"
+        }
+      },
+      "name": "sequence_pause",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "sequence_pause"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Reprend la séquence active.",
+      "dynamic_constraints": [
+        "Une séquence doit être active."
+      ],
+      "effects": [
+        "Modifie l'état de la séquence active."
+      ],
+      "errors": [
+        "no sequence"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "sequence_resume",
+          "command_id": "example-sequence_resume",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "sequence_resume"
+        }
+      },
+      "name": "sequence_resume",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "sequence_resume"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Valide la cible manuelle courante.",
+      "dynamic_constraints": [
+        "Une séquence doit être active."
+      ],
+      "effects": [
+        "Modifie l'état de la séquence active."
+      ],
+      "errors": [
+        "no sequence"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "sequence_next",
+          "command_id": "example-sequence_next",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "sequence_next"
+        }
+      },
+      "name": "sequence_next",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "sequence_next"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Ignore la cible courante.",
+      "dynamic_constraints": [
+        "Une séquence doit être active."
+      ],
+      "effects": [
+        "Modifie l'état de la séquence active."
+      ],
+      "errors": [
+        "no sequence"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "sequence_skip",
+          "command_id": "example-sequence_skip",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "sequence_skip"
+        }
+      },
+      "name": "sequence_skip",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "sequence_skip"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Arrête la séquence active.",
+      "dynamic_constraints": [
+        "Une séquence doit être active."
+      ],
+      "effects": [
+        "Modifie l'état de la séquence active."
+      ],
+      "errors": [
+        "no sequence"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "sequence_stop",
+          "command_id": "example-sequence_stop",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "accepted": true,
+          "command": "sequence_stop"
+        }
+      },
+      "name": "sequence_stop",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "accepted": true,
+          "command": "sequence_stop"
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    },
+    {
+      "additional_parameters_allowed": true,
+      "availability": {
+        "requirement": null,
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "sequences",
+      "contract_version": "1.0.0",
+      "description": "Retourne l'état détaillé de la séquence active.",
+      "dynamic_constraints": [
+        "Une séquence doit avoir été créée."
+      ],
+      "effects": [],
+      "errors": [
+        "no sequence"
+      ],
+      "events": [],
+      "examples": {
+        "request": {
+          "arguments": {},
+          "command": "sequence_status",
+          "command_id": "example-sequence_status",
+          "issued_at_ms": 1700000000000,
+          "ttl_ms": 5000
+        },
+        "response": {
+          "current_index": 0,
+          "error": null,
+          "measured_position": null,
+          "results": [],
+          "sequence_id": "sequence-example",
+          "started_at": 0.0,
+          "state": "RUNNING",
+          "target": null,
+          "updated_at": 0.0,
+          "wait_mode": null
+        }
+      },
+      "name": "sequence_status",
+      "parameters": {},
+      "resource_type": "api_command",
+      "response": {
+        "example": {
+          "current_index": 0,
+          "error": null,
+          "measured_position": null,
+          "results": [],
+          "sequence_id": "sequence-example",
+          "started_at": 0.0,
+          "state": "RUNNING",
+          "target": null,
+          "updated_at": 0.0,
+          "wait_mode": null
+        },
+        "type": "object"
+      },
+      "static_constraints": [
+        "Authenticated POST envelope with a unique command_id.",
+        "ttl_ms must be between 1 and 5000; issued_at_ms may be at most 1000 ms in the future."
+      ]
+    }
+  ],
+  "contract_version": "1.0.0",
+  "counts": {
+    "action_types": 13,
+    "commands": 28,
+    "websocket_events": 6
+  },
+  "endpoint": {
+    "authentication": "Authorization: Bearer <token>",
+    "maximum_body_bytes": 8192,
+    "method": "POST",
+    "network": "loopback only",
+    "path": "/v1/command"
+  },
+  "envelope": {
+    "arguments": {
+      "default": {},
+      "type": "object"
+    },
+    "command_id": {
+      "max_length": 128,
+      "type": "string",
+      "unique_for_ttl": true
+    },
+    "issued_at_ms": {
+      "clock_skew_future_ms": 1000,
+      "type": "integer"
+    },
+    "rate_limit_per_second": 200,
+    "required": [
+      "command_id",
+      "issued_at_ms",
+      "ttl_ms",
+      "command"
+    ],
+    "ttl_ms": {
+      "maximum": 5000,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  "filters": {
+    "category": null,
+    "include": [
+      "commands",
+      "action_types",
+      "websocket_events"
+    ],
+    "name": null
+  },
+  "totals": {
+    "action_types": 13,
+    "commands": 28,
+    "websocket_events": 6
+  },
+  "websocket": {
+    "authentication": "Authorization: Bearer <token>",
+    "network": "loopback only",
+    "path": "/v1/events",
+    "protocol": "mousse.actions.v1"
+  },
+  "websocket_events": [
+    {
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "websocket_event",
+      "contract_version": "1.0.0",
+      "description": "Message initial confirmant la connexion authentifiée.",
+      "dynamic_constraints": [
+        "Le serveur d'événements et le moteur d'actions doivent être disponibles."
+      ],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "event": {
+          "emitted_at_ms": 1700000000000,
+          "event_type": "connected",
+          "protocol": "mousse.actions.v1"
+        }
+      },
+      "name": "connected",
+      "parameters": {},
+      "payload": {
+        "emitted_at_ms": 1700000000000,
+        "event_type": "connected",
+        "protocol": "mousse.actions.v1"
+      },
+      "produced_by": [
+        "WebSocket handshake"
+      ],
+      "resource_type": "websocket_event",
+      "response": {
+        "example": {
+          "emitted_at_ms": 1700000000000,
+          "event_type": "connected",
+          "protocol": "mousse.actions.v1"
+        },
+        "type": "websocket_event"
+      },
+      "static_constraints": [
+        "Connexion loopback authentifiée par bearer."
+      ]
+    },
+    {
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "websocket_event",
+      "contract_version": "1.0.0",
+      "description": "Transition d'état d'une action.",
+      "dynamic_constraints": [
+        "Le serveur d'événements et le moteur d'actions doivent être disponibles."
+      ],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "event": {
+          "action": {
+            "action_id": "id",
+            "state": "ACCEPTED"
+          },
+          "emitted_at_ms": 0,
+          "event_id": "uuid",
+          "event_type": "state"
+        }
+      },
+      "name": "state",
+      "parameters": {},
+      "payload": {
+        "action": {
+          "action_id": "id",
+          "state": "ACCEPTED"
+        },
+        "emitted_at_ms": 0,
+        "event_id": "uuid",
+        "event_type": "state"
+      },
+      "produced_by": [
+        "legacy commands",
+        "action_submit",
+        "action_cancel",
+        "action execution"
+      ],
+      "resource_type": "websocket_event",
+      "response": {
+        "example": {
+          "action": {
+            "action_id": "id",
+            "state": "ACCEPTED"
+          },
+          "emitted_at_ms": 0,
+          "event_id": "uuid",
+          "event_type": "state"
+        },
+        "type": "websocket_event"
+      },
+      "static_constraints": [
+        "Connexion loopback authentifiée par bearer."
+      ]
+    },
+    {
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "websocket_event",
+      "contract_version": "1.0.0",
+      "description": "Pause, reprise ou demande de continuation.",
+      "dynamic_constraints": [
+        "Le serveur d'événements et le moteur d'actions doivent être disponibles."
+      ],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "event": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "control"
+        }
+      },
+      "name": "control",
+      "parameters": {},
+      "payload": {
+        "action": {},
+        "event_id": "uuid",
+        "event_type": "control"
+      },
+      "produced_by": [
+        "action_pause",
+        "action_resume",
+        "action_continue"
+      ],
+      "resource_type": "websocket_event",
+      "response": {
+        "example": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "control"
+        },
+        "type": "websocket_event"
+      },
+      "static_constraints": [
+        "Connexion loopback authentifiée par bearer."
+      ]
+    },
+    {
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "websocket_event",
+      "contract_version": "1.0.0",
+      "description": "Tentative supplémentaire d'une action rejouable.",
+      "dynamic_constraints": [
+        "Le serveur d'événements et le moteur d'actions doivent être disponibles."
+      ],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "event": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "retry"
+        }
+      },
+      "name": "retry",
+      "parameters": {},
+      "payload": {
+        "action": {},
+        "event_id": "uuid",
+        "event_type": "retry"
+      },
+      "produced_by": [
+        "action executor"
+      ],
+      "resource_type": "websocket_event",
+      "response": {
+        "example": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "retry"
+        },
+        "type": "websocket_event"
+      },
+      "static_constraints": [
+        "Connexion loopback authentifiée par bearer."
+      ]
+    },
+    {
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "websocket_event",
+      "contract_version": "1.0.0",
+      "description": "État d'une capture liée à une action.",
+      "dynamic_constraints": [
+        "Le serveur d'événements et le moteur d'actions doivent être disponibles."
+      ],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "event": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "capture"
+        }
+      },
+      "name": "capture",
+      "parameters": {},
+      "payload": {
+        "action": {},
+        "event_id": "uuid",
+        "event_type": "capture"
+      },
+      "produced_by": [
+        "action executor",
+        "capture subsystem"
+      ],
+      "resource_type": "websocket_event",
+      "response": {
+        "example": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "capture"
+        },
+        "type": "websocket_event"
+      },
+      "static_constraints": [
+        "Connexion loopback authentifiée par bearer."
+      ]
+    },
+    {
+      "availability": {
+        "requirement": "actions",
+        "status": "available",
+        "version": "1.0.0"
+      },
+      "category": "websocket_event",
+      "contract_version": "1.0.0",
+      "description": "Annotation de résultat sans transition d'état.",
+      "dynamic_constraints": [
+        "Le serveur d'événements et le moteur d'actions doivent être disponibles."
+      ],
+      "effects": [],
+      "errors": [],
+      "events": [],
+      "examples": {
+        "event": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "result"
+        }
+      },
+      "name": "result",
+      "parameters": {},
+      "payload": {
+        "action": {},
+        "event_id": "uuid",
+        "event_type": "result"
+      },
+      "produced_by": [
+        "action registry"
+      ],
+      "resource_type": "websocket_event",
+      "response": {
+        "example": {
+          "action": {},
+          "event_id": "uuid",
+          "event_type": "result"
+        },
+        "type": "websocket_event"
+      },
+      "static_constraints": [
+        "Connexion loopback authentifiée par bearer."
+      ]
+    }
+  ]
+}
