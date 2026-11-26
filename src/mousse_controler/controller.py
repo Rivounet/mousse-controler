@@ -180,8 +180,9 @@ class MouseController:
             raise ValueError("button mask outside five-button range")
         with self._lock:
             self._ensure_running_locked()
-            self._buttons |= mask
-            self._transport.buttons(self._buttons)
+            next_mask = self._buttons | mask
+            self._transport.buttons(next_mask)
+            self._buttons = next_mask
             return self._buttons
 
     def release_buttons(self, mask: int) -> int:
@@ -190,8 +191,9 @@ class MouseController:
             raise ValueError("button mask outside five-button range")
         with self._lock:
             self._ensure_running_locked()
-            self._buttons &= ~mask
-            self._transport.buttons(self._buttons)
+            next_mask = self._buttons & ~mask
+            self._transport.buttons(next_mask)
+            self._buttons = next_mask
             return self._buttons
 
     def buttons_mask(self) -> int:

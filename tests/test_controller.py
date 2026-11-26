@@ -130,6 +130,32 @@ class ControllerTests(unittest.TestCase):
         self.assertIn(("release",), self.transport.events)
         self.assertFalse(self.transport.started)
 
+    def test_failed_press_does_not_publish_unconfirmed_button_state(self):
+        def fail_buttons(mask):
+            raise RuntimeError("transport rejected button state")
+
+        self.transport.buttons = fail_buttons
+
+        with self.assertRaisesRegex(RuntimeError, "transport rejected"):
+            self.controller.press_buttons(1)
+
+        self.assertEqual(self.controller.buttons_mask(), 0)
+        self.assertEqual(self.transport.buttons_mask, 0)
+
+    def test_failed_release_preserves_last_confirmed_button_state(self):
+        self.controller.press_buttons(3)
+
+        def fail_buttons(mask):
+            raise RuntimeError("transport rejected button state")
+
+        self.transport.buttons = fail_buttons
+
+        with self.assertRaisesRegex(RuntimeError, "transport rejected"):
+            self.controller.release_buttons(1)
+
+        self.assertEqual(self.controller.buttons_mask(), 3)
+        self.assertEqual(self.transport.buttons_mask, 3)
+
     def test_move_waiting_for_lock_is_rejected_by_simultaneous_stop(self):
         events = self.run_queued_command_during_stop(lambda: self.controller.move(5, -2))
 
