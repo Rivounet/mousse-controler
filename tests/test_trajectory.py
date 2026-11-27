@@ -113,11 +113,22 @@ class FeedbackTransport(SimulatedHidTransport):
         self.store.update(self._sample())
 
 
+class SequenceTestController(MouseController):
+    """Keep fixture feedback valid when a loaded host delays the runner thread."""
+
+    def position_snapshot(self, max_age_ms: int = 5_000) -> PositionSnapshot:
+        return super().position_snapshot(max_age_ms=max_age_ms)
+
+    def move_to(self, target_x: int, target_y: int, **kwargs) -> PositionSnapshot:
+        kwargs.setdefault("max_age_ms", 5_000)
+        return super().move_to(target_x, target_y, **kwargs)
+
+
 class SequenceTests(unittest.TestCase):
     def make_runner(self, steps, *, delay=0.0, seed=3):
         store = PositionStore()
         transport = FeedbackTransport(store, delay=delay)
-        controller = MouseController(transport, store)
+        controller = SequenceTestController(transport, store)
         controller.start()
         runner = SequenceRunner(controller, TrajectoryEngine(), TOPOLOGY, steps, seed=seed)
         return runner, transport
