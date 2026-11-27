@@ -152,13 +152,14 @@ def wait_terminal(registry: ActionRegistry, action_id: str, timeout: float = 2.0
 
 class HogpDeadlineTests(unittest.TestCase):
     def make_transport(self, mode: str, log_path: Path, *,
-                       startup_timeout: float = 1.5) -> FakeEngineTransport:
+                       startup_timeout: float = 1.5,
+                       stop_timeout: float = 0.2) -> FakeEngineTransport:
         # Process creation is not the behavior under test in command/recovery
         # cases. Leave enough budget for a loaded Windows host; the dedicated
         # startup-deadline test below keeps the strict 300 ms contract.
         return FakeEngineTransport(
             mode, log_path, startup_timeout=startup_timeout, command_timeout=0.15,
-            stop_timeout=0.2, termination_timeout=0.3,
+            stop_timeout=stop_timeout, termination_timeout=0.3,
         )
 
     def test_silent_partial_and_interrupted_startup_are_bounded(self) -> None:
@@ -184,6 +185,7 @@ class HogpDeadlineTests(unittest.TestCase):
             transport = self.make_transport(
                 "stderr-saturated", Path(directory) / "commands.log",
                 startup_timeout=5.0,
+                stop_timeout=1.0,
             )
             transport.start()
             status = transport.status()

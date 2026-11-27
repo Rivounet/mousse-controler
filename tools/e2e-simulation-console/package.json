@@ -6,6 +6,7 @@
   "scripts": {
     "predev": "node scripts/write-build-manifest.mjs",
     "dev": "vite",
+    "dev:harness": "python ../../scripts/qualification/e2e_simulation_server.py --port 4174",
     "prebuild": "node scripts/write-build-manifest.mjs",
     "build": "vite build && node scripts/prepare-sites-build.mjs",
     "preview": "vite preview",

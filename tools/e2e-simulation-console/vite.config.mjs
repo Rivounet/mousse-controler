@@ -14,6 +14,9 @@ export default defineConfig({
     warmup: {
       clientFiles: ["./src/main.jsx"],
     },
+    proxy: {
+      "/api/simulate": "http://127.0.0.1:4174",
+    },
   },
   plugins: [react()],
 });

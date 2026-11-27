@@ -39,6 +39,14 @@ No separate crop was required. The combined full-page comparison keeps the typog
 - Automated UI-engine tests cover all five advertised scenarios, press/release ordering, signed scroll chunking, the distinct stop command envelope, contract-boundary rejection, and presence of every exercised contract in the generated API catalog.
 - A second native browser inspection was unavailable because the Windows browser controller could not establish the active Chrome URL with sufficient confidence. The original visual QA remains valid for the unchanged layout; this update is additionally protected by the production build and deterministic engine tests.
 
+## Real application harness update
+
+- The browser no longer creates synthetic PASS evidence. Initial state is explicitly `NON EXÉCUTÉ`; evidence and both exports remain unavailable until a successful harness response.
+- Requests now include the complete gateway envelope (`command_id`, `issued_at_ms`, `ttl_ms`, `command`, `arguments`).
+- The local loopback harness executes the real `CommandGateway`, `ActionExecutor`, `MouseController`, `ActionRegistry`, and `SimulatedHidTransport` code paths. Returned timelines and HID reports are derived from observed registry and transport events.
+- Failed terminal actions produce `FAIL`, never an exportable PASS. The stop scenario reports the actual gateway response separately from its observed controller and transport effects.
+- The interface still performs no Bluetooth, HID injection, production API call, or external network request.
+
 ## Comparison history
 
 1. Initial desktop capture: bottom timeline and verdict were below the standard viewport. Classified P2.

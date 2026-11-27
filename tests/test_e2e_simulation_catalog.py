@@ -29,6 +29,14 @@ class SimulationCatalogExportTests(unittest.TestCase):
                 build_catalog(availability={"actions": True, "captures": True}),
             )
             exported = json.loads(output.read_text(encoding="utf-8"))
+            public_catalog = json.loads((
+                root / "tools" / "e2e-simulation-console" / "public" / "api-catalog.json"
+            ).read_text(encoding="utf-8"))
+            self.assertEqual(
+                public_catalog,
+                exported,
+                "committed browser catalog must match the canonical generated contract",
+            )
             self.assertEqual(exported["endpoint"]["network"], "loopback only")
             self.assertIn(
                 "move_relative_confirmed",

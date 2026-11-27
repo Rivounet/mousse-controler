@@ -1,36 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { buildRequest, initialValues, scenarios, simulateScenario, validateScenario } from "../src/simulation.js";
+import { buildRequest, initialValues, scenarios } from "../src/simulation.js";
 
-test("every advertised scenario executes with six-byte reports and released buttons", () => {
+test("every request has the complete gateway envelope", () => {
   for (const scenario of scenarios) {
-    const result = simulateScenario(scenario.id, initialValues(scenario.id));
-    assert.equal(result.terminal, scenario.terminal);
-    assert.ok(result.reports.length >= 1);
-    assert.ok(result.reports.every((report) => report.raw.length === 6));
-    assert.equal(result.buttons, 0);
+    const request = buildRequest(scenario.id, initialValues(scenario.id), { commandId: `test-${scenario.id}`, issuedAtMs: 123456 });
+    assert.equal(request.command_id, `test-${scenario.id}`);
+    assert.equal(request.issued_at_ms, 123456);
+    assert.equal(request.ttl_ms, 5000);
+    assert.equal(typeof request.arguments, "object");
   }
 });
 
-test("press/release preserves HID order and final release", () => {
-  const result = simulateScenario("press_release", { button: "right" });
-  assert.deepEqual(result.reports.map((item) => item.raw[0]), [2, 0]);
-  assert.deepEqual(result.contracts, ["sequence", "press", "release"]);
-});
-
-test("large scroll is split into signed HID wheel reports", () => {
-  const result = simulateScenario("scroll", { delta: -300, axis: "vertical" });
-  assert.deepEqual(result.reports.map((item) => item.raw[5]), [129, 129, 210]);
+test("press/release and sequence use real nested action contracts", () => {
+  const pressRelease = buildRequest("press_release", { button: "right" }, { commandId: "buttons", issuedAtMs: 1 });
+  assert.deepEqual(pressRelease.arguments.action.actions.map((item) => item.kind), ["press", "release"]);
+  const sequence = buildRequest("sequence", { dx: 8, dy: 4, scroll_delta: -2, button: "left" }, { commandId: "sequence", issuedAtMs: 1 });
+  assert.deepEqual(sequence.arguments.action.actions.map((item) => item.kind), ["move_relative", "scroll", "press", "release"]);
 });
 
 test("emergency stop uses the command contract rather than action_submit", () => {
-  assert.deepEqual(buildRequest("emergency_stop", {}, "stop-id"), { command: "stop", command_id: "stop-id", arguments: {} });
-});
-
-test("out-of-contract values fail closed", () => {
-  assert.throws(() => validateScenario("scroll", { delta: 1, axis: "horizontal" }), /axe horizontal/);
-  assert.throws(() => validateScenario("press_release", { button: "unknown" }), /bouton hors contrat/);
+  assert.deepEqual(buildRequest("emergency_stop", {}, { commandId: "stop-id", issuedAtMs: 42 }), { command: "stop", command_id: "stop-id", issued_at_ms: 42, ttl_ms: 5000, arguments: {} });
 });
 
 test("simulated contracts exist in the generated API catalog", async () => {
