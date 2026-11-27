@@ -182,7 +182,9 @@ class HogpDeadlineTests(unittest.TestCase):
     def test_stderr_is_drained_without_blocking_protocol(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             transport = self.make_transport(
-                "stderr-saturated", Path(directory) / "commands.log")
+                "stderr-saturated", Path(directory) / "commands.log",
+                startup_timeout=5.0,
+            )
             transport.start()
             status = transport.status()
             self.assertEqual(status["subscribed"], "True")

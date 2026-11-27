@@ -188,6 +188,17 @@ class ButtonSafetyTests(unittest.TestCase):
                     self.assertEqual(result["error_code"], "BUTTON_UNCERTAIN")
                     self.assertFalse(
                         result["result"]["safety_stop"]["release_confirmed"])
+                    terminal_events = [
+                        event for event in registry.history(limit=100)
+                        if event["event_type"] == "state"
+                        and event["action"]["action_id"] == action_id
+                        and event["action"]["state"] in TERMINAL
+                    ]
+                    self.assertEqual(len(terminal_events), 1)
+                    self.assertIn(
+                        "safety_stop", terminal_events[0]["action"]["result"],
+                        "terminal publication must include complete safety evidence",
+                    )
                     self.assertEqual(
                         [event for event in transport.events if event == ("buttons", 1)],
                         [("buttons", 1)],

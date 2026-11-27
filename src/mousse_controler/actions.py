@@ -970,11 +970,14 @@ class ActionExecutor:
         state = ActionState.UNKNOWN if (
             button_state_uncertain or emitted and spec["kind"] in NON_IDEMPOTENT_KINDS
         ) else ActionState.FAILED
-        self.registry.transition(action_id, state, error_code=code, error=str(exc))
+        # Complete safety evidence before publishing the terminal state. Readers
+        # are allowed to return as soon as a state is terminal, so annotating
+        # afterwards exposes a transient, incomplete terminal record.
         if button_state_uncertain:
             self._enter_safety_stop(action_id, exc)
         elif ErrorPolicy(spec["error_policy"]) == ErrorPolicy.STOP:
             self._enter_safety_stop(action_id, exc)
+        self.registry.transition(action_id, state, error_code=code, error=str(exc))
 
     def _enter_safety_stop(self, action_id: str, exc: Exception) -> None:
         """Quarantine the executor; release is attempted but never treated as confirmation."""

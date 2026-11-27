@@ -270,6 +270,9 @@ class ActionExecutorTests(unittest.TestCase):
         result = self.submit_wait({
             "kind": "move_to", "x": 5, "y": 6, "tolerance_px": 0,
             "error_policy": "retry", "max_attempts": 2,
+            # This test exercises retry semantics, not the 150 ms freshness
+            # default. Keep the simulated initial sample valid on loaded hosts.
+            "max_age_ms": 5000,
         })
         self.assertEqual(result["state"], "CONFIRMED")
         self.assertEqual(result["result"]["attempts"], 2)
