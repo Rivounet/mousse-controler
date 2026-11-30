@@ -47,11 +47,13 @@ class QualificationLeaseTests(unittest.TestCase):
             self.assertEqual(acquired["run_id"], run_id)
             token = acquired["owner_token"]
             self.assertRegex(token, r"^[0-9A-F]{64}$")
+            self.assertFalse(Path(f"{lease}.lock").exists())
 
             status = json.loads(self.invoke(lease, "Status").stdout)
             self.assertTrue(status["active"])
             self.assertNotIn("owner_token", status)
             self.assertNotIn("owner_token_sha256", status)
+            self.assertFalse(Path(f"{lease}.lock").exists())
 
             competing = self.invoke(
                 lease, "Acquire", "-RunId", str(uuid.uuid4()),
@@ -73,12 +75,14 @@ class QualificationLeaseTests(unittest.TestCase):
                 "-OwnerToken", token, "-TtlSeconds", "60",
             ).stdout)
             self.assertTrue(renewed["active"])
+            self.assertFalse(Path(f"{lease}.lock").exists())
 
             released = json.loads(self.invoke(
                 lease, "Release", "-RunId", run_id, "-OwnerToken", token,
             ).stdout)
             self.assertTrue(released["released"])
             self.assertFalse(lease.exists())
+            self.assertFalse(Path(f"{lease}.lock").exists())
 
 
 if __name__ == "__main__":

@@ -239,4 +239,15 @@ try {
 }
 finally {
     if ($null -ne $lock) { $lock.Dispose() }
+    try {
+        # The file is only a process-local rendezvous point.  Removing it keeps
+        # an elevated Acquire from leaving an administrator-owned artifact that
+        # would prevent later non-elevated Status/Renew calls.  If another
+        # process acquired the file after Dispose, Windows keeps it locked and
+        # this best-effort cleanup safely leaves it in place for that owner.
+        Remove-Item -LiteralPath $lockPath -Force -ErrorAction Stop
+    }
+    catch [IO.IOException] { }
+    catch [UnauthorizedAccessException] { }
+    catch [Management.Automation.ItemNotFoundException] { }
 }

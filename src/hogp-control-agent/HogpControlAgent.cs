@@ -45,6 +45,7 @@ namespace MousseControler.HogpControlAgent
     {
         public string command_id { get; set; }
         public string state { get; set; }
+        public string detail { get; set; }
     }
 
     internal sealed class AgentState
@@ -156,6 +157,7 @@ namespace MousseControler.HogpControlAgent
         private const string HidChildRole = "hogp_hid_child";
         private static readonly TimeSpan DefaultEnumerationTimeout = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan PairedAepEnumerationTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan HidServiceProbeTimeout = TimeSpan.FromSeconds(120);
         private readonly AgentConfig config;
         private readonly byte[] secret;
         private readonly string certificatePin;
@@ -212,7 +214,9 @@ namespace MousseControler.HogpControlAgent
                 throw new InvalidDataException("persisted provider generation is invalid");
             if (state.pending_acknowledgment != null &&
                 (!IsCanonicalGuid(state.pending_acknowledgment.command_id) ||
-                 !IsAcknowledgmentState(state.pending_acknowledgment.state)))
+                 !IsAcknowledgmentState(state.pending_acknowledgment.state) ||
+                 !IsAcknowledgmentDetail(state.pending_acknowledgment.state,
+                     state.pending_acknowledgment.detail)))
                 throw new InvalidDataException("persisted acknowledgment is invalid");
             string[] commands = state.processed_commands ?? new string[0];
             if (commands.Length > 256 || commands.Any(item => !IsCanonicalGuid(item)) ||
@@ -266,6 +270,20 @@ namespace MousseControler.HogpControlAgent
                 value == "outcome_unknown";
         }
 
+        private static bool IsAcknowledgmentDetail(string state, string value)
+        {
+            if (value == null) return true;
+            if (state != "failed") return false;
+            return value == "privilege_required" ||
+                value == "local_policy_denied" ||
+                value == "precondition_failed" ||
+                value == "postcondition_failed" ||
+                value == "hid_service_probe_timeout" ||
+                value == "hid_service_probe_failed" ||
+                value == "operation_timeout" ||
+                value == "operation_failed";
+        }
+
         internal void Run(CancellationToken token)
         {
             Console.WriteLine("Mousse HOGP Control Agent — outbound control plane only.");
@@ -283,7 +301,9 @@ namespace MousseControler.HogpControlAgent
                         throw new InvalidDataException("HOGP control response is invalid");
                     if (response.last_acknowledgment != null &&
                         (!IsCanonicalGuid(response.last_acknowledgment.command_id) ||
-                         !IsAcknowledgmentState(response.last_acknowledgment.state)))
+                         !IsAcknowledgmentState(response.last_acknowledgment.state) ||
+                         !IsAcknowledgmentDetail(response.last_acknowledgment.state,
+                             response.last_acknowledgment.detail)))
                         throw new InvalidDataException(
                             "HOGP control response acknowledgment is invalid");
                     if (sentAcknowledgment != null &&
@@ -292,7 +312,9 @@ namespace MousseControler.HogpControlAgent
                         string.Equals(response.last_acknowledgment.command_id,
                             sentAcknowledgment.command_id, StringComparison.Ordinal) &&
                         string.Equals(response.last_acknowledgment.state,
-                            sentAcknowledgment.state, StringComparison.Ordinal))
+                            sentAcknowledgment.state, StringComparison.Ordinal) &&
+                        string.Equals(response.last_acknowledgment.detail,
+                            sentAcknowledgment.detail, StringComparison.Ordinal))
                         pendingAcknowledgment = null;
                     providerGeneration = response.provider_generation;
                     SaveState();
@@ -375,6 +397,7 @@ namespace MousseControler.HogpControlAgent
             };
             SaveState();
             string state = "failed";
+            string detail = null;
             try
             {
                 if (!IsElevated()) throw new InvalidOperationException("agent is not elevated");
@@ -441,14 +464,38 @@ namespace MousseControler.HogpControlAgent
                 }
                 state = "executed";
             }
+            catch (Exception ex)
+            {
+                detail = ClassifyFailure(command.action, ex);
+                throw;
+            }
             finally
             {
                 pendingAcknowledgment = new Acknowledgment {
                     command_id = command.command_id,
                     state = state,
+                    detail = detail,
                 };
                 SaveState();
             }
+        }
+
+        private static string ClassifyFailure(string action, Exception error)
+        {
+            string message = error.Message ?? string.Empty;
+            if (message.IndexOf("not elevated", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "privilege_required";
+            if (message.IndexOf("disabled locally", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "local_policy_denied";
+            if (message.IndexOf("precondition", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "precondition_failed";
+            if (message.IndexOf("postcondition", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "postcondition_failed";
+            if (error is TimeoutException)
+                return action == "probe_hid_service" ?
+                    "hid_service_probe_timeout" : "operation_timeout";
+            if (action == "probe_hid_service") return "hid_service_probe_failed";
+            return "operation_failed";
         }
 
         private bool WaitForPostcondition(bool adapterAction, CancellationToken token)
@@ -500,6 +547,7 @@ namespace MousseControler.HogpControlAgent
 
         private void ProbeHidServiceOnce()
         {
+            Stopwatch probe = Stopwatch.StartNew();
             DeviceInformation[] matches = FindPairedAeps().Where(item =>
                 string.Equals(item.Name, config.HogpDeviceName, StringComparison.Ordinal) &&
                 item.Pairing.IsPaired &&
@@ -510,7 +558,9 @@ namespace MousseControler.HogpControlAgent
                     "expected exactly one enrolled paired HOGP endpoint");
             using (BluetoothLEDevice device = AwaitBluetoothDevice(
                 BluetoothLEDevice.FromIdAsync(matches[0].Id).AsTask(),
-                "paired HOGP device connection", PairedAepEnumerationTimeout))
+                "paired HOGP device connection",
+                RemainingTimeout(HidServiceProbeTimeout, probe,
+                    "HID service probe")))
             {
                 if (device == null)
                     throw new InvalidOperationException(
@@ -519,7 +569,9 @@ namespace MousseControler.HogpControlAgent
                     device.GetGattServicesForUuidAsync(
                         GattServiceUuids.HumanInterfaceDevice,
                         BluetoothCacheMode.Uncached).AsTask(),
-                    "HID service discovery", DefaultEnumerationTimeout);
+                    "HID service discovery",
+                    RemainingTimeout(HidServiceProbeTimeout, probe,
+                        "HID service probe"));
                 try
                 {
                     if (services.Status != GattCommunicationStatus.Success ||
@@ -533,6 +585,15 @@ namespace MousseControler.HogpControlAgent
                         service.Dispose();
                 }
             }
+        }
+
+        private static TimeSpan RemainingTimeout(
+            TimeSpan budget, Stopwatch elapsed, string operation)
+        {
+            TimeSpan remaining = budget - elapsed.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+                throw new TimeoutException(operation + " timed out");
+            return remaining;
         }
 
         internal static List<PnpNode> ReadPnpNodes()

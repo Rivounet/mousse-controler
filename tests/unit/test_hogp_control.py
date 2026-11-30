@@ -118,6 +118,54 @@ class HogpControlCoordinatorTests(unittest.TestCase):
             acknowledged["last_acknowledgment"]["state"], "outcome_unknown",
         )
 
+    def test_failed_acknowledgment_exposes_only_bounded_detail(self) -> None:
+        coordinator = self.coordinator()
+        issued = coordinator.accept(
+            "hogp-agent",
+            report(provider_generation="22222222-2222-4222-8222-222222222222"),
+        )["command"]
+
+        acknowledged = coordinator.accept(
+            "hogp-agent",
+            report(
+                provider_generation=GENERATION,
+                acknowledgment={
+                    "command_id": issued["command_id"],
+                    "state": "failed",
+                    "detail": "hid_service_probe_timeout",
+                },
+            ),
+        )
+
+        self.assertEqual(acknowledged["last_acknowledgment"], {
+            "command_id": issued["command_id"],
+            "state": "failed",
+            "detail": "hid_service_probe_timeout",
+        })
+        status = coordinator.status()
+        self.assertEqual(status["last_acknowledgment_state"], "failed")
+        self.assertEqual(
+            status["last_acknowledgment_detail"], "hid_service_probe_timeout",
+        )
+
+    def test_acknowledgment_detail_is_fail_closed(self) -> None:
+        coordinator = self.coordinator()
+        command_id = "44444444-4444-4444-8444-444444444444"
+        for state, detail in (
+            ("failed", "raw exception text"),
+            ("executed", "operation_failed"),
+        ):
+            with self.subTest(state=state, detail=detail):
+                with self.assertRaisesRegex(ValueError, "detail is invalid"):
+                    coordinator.accept(
+                        "hogp-agent",
+                        report(acknowledgment={
+                            "command_id": command_id,
+                            "state": state,
+                            "detail": detail,
+                        }),
+                    )
+
     def test_recovery_no_longer_required_is_acknowledged_without_replay(self) -> None:
         coordinator = self.coordinator()
         issued = coordinator.accept(

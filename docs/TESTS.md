@@ -121,6 +121,10 @@ régression matérielle où l'énumération BLE générale dépassait dix second
 autorisé exige `FromIdAsync`, la découverte HID `Uncached`, exactement un
 service, puis la libération de chaque service et du device, y compris après une
 terminaison tardive d'une opération bornée.
+Le budget de ce probe est global et fixé à 120 secondes : le test de contrat
+interdit le retour au délai historique de dix secondes et vérifie la remontée
+d'une cause d'échec appartenant à une liste fermée. Les tests unitaires refusent
+toute cause libre ou associée à un acquittement autre que `failed`.
 Le profil `build` compile ce runtime séparément ; aucun test logiciel ne lance
 de commande PnP ou Bluetooth réelle.
 Le contrat exige aussi l'inspection d'identités sans identifiant brut, l'état
@@ -150,6 +154,9 @@ Les tests d'intégration et système vérifient aussi que
 `hogp_control_status` traverse la couche application sans effet HID, reste
 indisponible lorsque le plan de contrôle n'existe pas et n'expose aucune des
 quatre identités enrôlées ni identifiant de commande.
+Le test de bail Windows vérifie en plus que le fichier de verrou temporaire est
+absent après acquisition, lecture, renouvellement et libération, condition
+nécessaire aux renouvellements non élevés sur la cible.
 
 ## Assemblage système hermétique
 

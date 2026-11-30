@@ -498,3 +498,33 @@ désactivé. La production `mini-pc-backend` n'est ni utilisée ni modifiée. La
 correction reste `MATÉRIEL_NON_REQUALIFIÉE` tant que le même SHA n'a pas prouvé
 recréation provider, cycle radio, redémarrage cible, abonné autorisé unique et
 actions bornées sur la surface sûre.
+
+## D-083 — Budget GATT matériel et exploitation courante sans UAC (30 novembre 2026)
+
+**Constat matériel :** le probe élevé appliquait dix secondes à la découverte
+HID et acquittait seulement `failed`. Le même Connect ponctuel, lancé non élevé
+sur l'AEP exact, a réussi et fait réapparaître l'enfant HID avec une borne
+observée de 31,612 secondes jusqu'à l'écriture du résultat. Windows s'est alors
+abonné seul et le backend a observé exactement un abonné autorisé. Cette mesure
+n'isole ni la durée de chaque sous-opération ni le niveau d'intégrité comme
+cause ; elle démontre en revanche que la borne globale observée ne permettait
+pas de justifier un budget de découverte de dix secondes.
+
+**Décision :** l'ouverture du `BluetoothLEDevice` et la découverte HID
+`Uncached` partagent désormais un budget total de 120 secondes. Le probe reste
+ponctuel, sans `GattSession`, et conserve la libération tardive des objets. Un
+échec est acquitté avec une catégorie fermée expurgée ; le texte d'exception ne
+traverse jamais l'API. Le bail cible appartient au profil interactif et réside
+sous `LOCALAPPDATA`. Son fichier de verrou est supprimé en fin d'opération afin
+qu'un provisioning élevé ne rende pas les renouvellements courants dépendants
+de l'UAC.
+
+La requalification au même SHA doit confirmer la cause grâce au nouvel
+acquittement expurgé ; ce changement n'est pas présenté seul comme une preuve
+matérielle de correction.
+
+**Frontière :** la dernière installation ou mise à jour des artefacts protégés
+reste une opération administrative explicite. Après elle, la tâche élevée déjà
+enregistrée assure démarrage et récupération, tandis que le bail, les statuts et
+les commandes d'exploitation sont gérés sans élévation. L'UAC n'est ni désactivé
+ni contourné et aucun droit général n'est accordé au compte utilisateur.

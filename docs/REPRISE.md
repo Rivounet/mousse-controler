@@ -1,6 +1,6 @@
 # Reprise — Mousse-controler
 
-**État documentaire au 28 novembre 2026.**
+**État documentaire au 30 novembre 2026.**
 
 ## Source de vérité
 
@@ -41,6 +41,10 @@
   `recovery_required` ;
 - les actions matérielles exigent une paire de baux de qualification fraîche,
   croisée et liée au même `run_id` et au même SHA.
+- la cible conserve son bail sous le profil interactif (`LOCALAPPDATA`), jamais
+  dans le répertoire administrateur de l'agent. Son acquisition et ses
+  renouvellements ne demandent donc pas d'UAC ; le fichier de verrou est
+  éphémère et supprimé après chaque opération.
 
 ## Porte de qualification like-prod
 
@@ -50,7 +54,10 @@
    les manifestes et empreintes avant transfert.
 3. Acquérir un bail `backend` sur `mini-pc-backend` et un bail `target` sur
    `DESKTOP-NPIHO8K` avec `Manage-QualificationLease.ps1`. Les deux statuts
-   doivent désigner l'autre machine, le même `run_id` et le même SHA.
+   doivent désigner l'autre machine, le même `run_id` et le même SHA. Acquérir
+   le bail cible en session non élevée sous
+   `%LOCALAPPDATA%\MousseControler\Qualification`, avant tout provisioning
+   administratif.
 4. Utiliser uniquement les tâches `MC-HID-EXEC-001` et l'instance HOGP de
    qualification. Ne pas démarrer ni repointer la tâche de production.
 5. Exécuter le pairage atomique depuis la cible pendant la fenêtre interactive,
@@ -77,6 +84,9 @@ de provisioning attendue : ensuite, démarrage au logon, récupération et état
 expurgé `hogp_control_status` ne nécessitent plus de validation UAC. Une
 installation refusée ou un runtime non élevé est un blocage explicite, jamais
 une raison de désactiver l'UAC ou de relâcher les contrôles.
+Le probe GATT partage un budget total de 120 secondes entre ouverture du device
+et découverte HID non cachée ; son acquittement d'échec expose uniquement une
+catégorie fermée, jamais le texte d'exception.
 
 ## Reprise après incident
 

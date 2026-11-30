@@ -89,8 +89,9 @@ qualifient pas `DESKTOP-NPIHO8K`.
   locale l'autorisent, si le runtime est élevé et si toutes les empreintes
   concordent. Le probe ouvre l'unique AEP appairé attendu, exige exactement un
   service HID non caché, puis libère tous les services et le device avant la
-  postcondition PnP. Il ne maintient aucune session et ne lit ni n'écrit aucun
-  rapport HID.
+  postcondition PnP. Ouverture et découverte partagent un budget global de 120
+  secondes, dimensionné d'après la latence matérielle observée. Il ne maintient
+  aucune session et ne lit ni n'écrit aucun rapport HID.
   Il utilise uniquement le sélecteur statique Windows des périphériques BLE
   déjà appairés. `GattSession`, `MaintainConnection`, le pairage et les API
   d'entrée restent interdits.
@@ -98,7 +99,8 @@ qualifient pas `DESKTOP-NPIHO8K`.
   `HogpControlAgent.exe`, jamais l'agent Codex utilisé pour l'installation ou le
   diagnostic.
   Un acquittement persiste jusqu'à ce que le backend renvoie exactement son
-  identifiant et son état ; une simple réponse HTTP corrélée ne suffit pas à
+  identifiant, son état et son éventuelle cause fermée expurgée ; une simple
+  réponse HTTP corrélée ne suffit pas à
   l'effacer. Au chargement, il doit aussi référencer une commande de l'historique
   borné et une génération provider connue. Le backend renvoie l'écho de tout
   acquittement cible authentifié, y compris après rotation ou redémarrage, mais
@@ -108,7 +110,9 @@ qualifient pas `DESKTOP-NPIHO8K`.
   Son installation `RunLevel=Highest` constitue la frontière privilégiée
   persistante : après le provisioning administratif initial, les observations,
   reprises et diagnostics courants passent par le runtime/API sans nouvelle
-  invite UAC. L'UAC n'est ni désactivé ni contourné.
+  invite UAC. Le bail cible courant reste sous `LOCALAPPDATA`, propriété de la
+  session interactive, et non sous le stockage administrateur de l'agent.
+  L'UAC n'est ni désactivé ni contourné.
 - **LAN** : HTTPS sur réseau privé, certificat épinglé, HMAC-SHA-256, anti-rejeu,
   séquence, horodatage, secrets protégés, aucun port entrant sur la cible.
   Toute identité de clé déclarée pour le plan de contrôle reste réservée à

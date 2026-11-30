@@ -84,6 +84,11 @@ class HogpControlCoordinator:
     _ACK_STATES = {
         "executed", "failed", "expired", "not_required", "outcome_unknown",
     }
+    _ACK_DETAILS = {
+        "privilege_required", "local_policy_denied", "precondition_failed",
+        "postcondition_failed", "hid_service_probe_timeout",
+        "hid_service_probe_failed", "operation_timeout", "operation_failed",
+    }
 
     def __init__(
         self,
@@ -159,6 +164,11 @@ class HogpControlCoordinator:
                     str(self._last_ack["state"])
                     if self._last_ack is not None else None
                 ),
+                "last_acknowledgment_detail": (
+                    str(self._last_ack["detail"])
+                    if self._last_ack is not None and
+                    self._last_ack.get("detail") is not None else None
+                ),
                 "allow_adapter_restart": self._policy.allow_adapter_restart,
                 "allow_endpoint_restart": self._policy.allow_endpoint_restart,
                 "allow_hid_service_probe": self._policy.allow_hid_service_probe,
@@ -223,6 +233,11 @@ class HogpControlCoordinator:
             if (not isinstance(acknowledgment.get("command_id"), str) or
                     acknowledgment.get("state") not in self._ACK_STATES):
                 raise ValueError("acknowledgment is invalid")
+            detail = acknowledgment.get("detail")
+            if (detail is not None and
+                    (acknowledgment["state"] != "failed" or
+                     detail not in self._ACK_DETAILS)):
+                raise ValueError("acknowledgment detail is invalid")
             _canonical_uuid(acknowledgment["command_id"], "acknowledgment.command_id")
         return payload
 
@@ -296,6 +311,8 @@ class HogpControlCoordinator:
                     "command_id": acknowledgment["command_id"],
                     "state": acknowledgment["state"],
                 }
+                if acknowledgment.get("detail") is not None:
+                    received_acknowledgment["detail"] = acknowledgment["detail"]
                 self._last_ack = received_acknowledgment
                 if (self._outstanding is not None and
                         acknowledgment["command_id"] ==

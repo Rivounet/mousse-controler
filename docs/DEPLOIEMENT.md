@@ -206,6 +206,13 @@ des tâches `MC-HID-EXEC-001`. Avant toute action matérielle, acquérir sur cha
 machine un bail via `scripts/qualification/Manage-QualificationLease.ps1` avec
 le même `run_id` et le même SHA. Les rôles `backend` et `target`, machines et
 `peer_host` doivent se correspondre exactement.
+Le bail cible est acquis et renouvelé par l'utilisateur interactif non élevé
+dans `%LOCALAPPDATA%\MousseControler\Qualification`; il ne doit pas être créé
+sous `ProgramData` par la console administrative de provisioning. Le verrou
+`*.lock` est un rendez-vous éphémère supprimé après chaque appel, afin qu'une
+acquisition élevée accidentelle ne laisse pas un fichier administrateur
+bloquant les opérations courantes. Le jeton propriétaire reste protégé DPAPI
+et hors Git.
 
 Le pairage et le diagnostic ponctuel refusent le nom seul, mais n'emploient pas
 la même identité. Une opération atomique de pairage observe une unique annonce
@@ -271,7 +278,11 @@ l'AEP appairé exact. Tous les `GattDeviceService` et le `BluetoothLEDevice` son
 libérés avant d'attendre l'apparition de l'enfant HID ; aucun `GattSession`,
 `MaintainConnection`, pairage, rapport ou client persistant n'est créé. Même en
 cas de terminaison tardive après timeout, une continuation libère les objets
-retournés. Le redémarrage PnP de l'endpoint reste un fallback séparé ; un
+retournés. L'ouverture et la découverte partagent un budget global de 120
+secondes : la latence matérielle globale observée ne justifiait pas la borne de
+dix secondes, sans pour autant prouver la sous-opération fautive ni justifier
+une session persistante. Le redémarrage PnP de
+l'endpoint reste un fallback séparé ; un
 adaptateur absent ou en code problème peut autoriser son redémarrage exact.
 Chaque action est unique par génération,
 expirable, temporisée, corrélée à la séquence HMAC, acquittée et revalidée par
@@ -300,6 +311,9 @@ interactifs pendant l'exploitation qualificative. Une nouvelle installation,
 mise à jour du binaire/configuration protégés ou désinstallation reste une
 opération de frontière administrative explicite ; le démarrage à l'ouverture
 de session et les opérations courantes ne redemandent pas l'UAC.
+Un échec de reprise ajoute seulement une catégorie fermée et expurgée
+(`precondition_failed`, `hid_service_probe_timeout`, etc.) à l'acquittement ;
+aucune exception, identité ou donnée PnP brute ne traverse ce diagnostic.
 
 `Start-InteractiveMouseQualification.ps1` refuse de démarrer la surface sûre si
 le bail cible ne correspond pas au run, au SHA et au backend. Le pilote matériel

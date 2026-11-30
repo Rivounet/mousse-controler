@@ -65,6 +65,10 @@ class HogpControlAgentContractTests(unittest.TestCase):
         self.assertIn("DeviceInformationCollection FindPairedAeps()", source)
         self.assertIn("paired Bluetooth AEP enumeration", source)
         self.assertIn("PairedAepEnumerationTimeout = TimeSpan.FromSeconds(30)", source)
+        self.assertIn("HidServiceProbeTimeout = TimeSpan.FromSeconds(120)", source)
+        self.assertIn("RemainingTimeout(HidServiceProbeTimeout", source)
+        self.assertIn('"hid_service_probe_timeout"', source)
+        self.assertIn("response.last_acknowledgment.detail", source)
         self.assertIn("searcher.Options.Timeout", source)
 
     def test_agent_build_is_separate_and_uses_windows_metadata(self) -> None:
