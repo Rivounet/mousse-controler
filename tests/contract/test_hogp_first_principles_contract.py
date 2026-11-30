@@ -141,6 +141,12 @@ class HogpFirstPrinciplesContractTests(unittest.TestCase):
         verifier = (TARGET_QUALIFICATION / "Verify-NativeHogpTarget.ps1").read_text(
             encoding="utf-8"
         )
+        evidence = (TARGET_QUALIFICATION / "TargetHogpEvidence.ps1").read_text(
+            encoding="utf-8"
+        )
+        script_tests = (
+            TARGET_QUALIFICATION / "Test-TargetHogpQualification.ps1"
+        ).read_text(encoding="utf-8")
         pnp = (TARGET_QUALIFICATION / "NativeHogpPnp.ps1").read_text(
             encoding="utf-8"
         )
@@ -160,6 +166,10 @@ class HogpFirstPrinciplesContractTests(unittest.TestCase):
         self.assertIn("00002a50-0000-1000-8000-00805f9b34fb", target.lower())
         self.assertIn("native_hogp_present_healthy", verifier)
         self.assertIn("native_hogp_present_healthy", pnp)
+        self.assertIn("target_diagnostic", verifier)
+        self.assertIn("ConvertTo-SafeTargetDiagnostic", verifier)
+        self.assertIn("[TypeCode]::Int64", evidence)
+        self.assertIn("ignored_untrusted_field", script_tests)
         self.assertNotIn("endpoint_pnp_id_sha256", pnp)
         self.assertIn("endpoint_instance_id_sha256", pnp)
         self.assertNotIn("gatt_pnp_id_sha256", target)

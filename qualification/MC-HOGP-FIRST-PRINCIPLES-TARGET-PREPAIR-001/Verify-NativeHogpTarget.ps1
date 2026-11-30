@@ -3,6 +3,7 @@ param([string]$PairedAepSha256)
 
 $ErrorActionPreference = 'Stop'
 $failureCode = 'bond_or_pnp_unverified'
+$targetDiagnostic = $null
 try {
     if ($env:COMPUTERNAME -cne 'DESKTOP-NPIHO8K') { throw 'wrong_host' }
     if ($PairedAepSha256 -cnotmatch '^[0-9A-F]{64}$') { throw 'invalid_identity' }
@@ -11,8 +12,13 @@ try {
     $raw = & $tool --verify $PairedAepSha256 2>$null
     $code = $LASTEXITCODE
     $bond = $raw | ConvertFrom-Json
+    . (Join-Path $PSScriptRoot 'TargetHogpEvidence.ps1')
+    $targetDiagnostic = ConvertTo-SafeTargetDiagnostic $bond
     if ($code -ne 0) {
-        if ($bond.error_code -cmatch '^[a-z0-9_]{1,64}$') { $failureCode = [string]$bond.error_code }
+        if ($bond.error_code -is [string] -and
+            $bond.error_code -cmatch '^[a-z0-9_]{1,64}$') {
+            $failureCode = [string]$bond.error_code
+        }
         throw 'target_verifier_failed'
     }
     if ($bond.schema -cne 'native-hogp-target-qualification-v1' -or
@@ -44,7 +50,12 @@ try {
     } | ConvertTo-Json -Depth 9 -Compress
     if (!$pnp.native_hogp_present_healthy) { exit 1 }
 } catch {
-    @{schema='native-hogp-target-pnp-verification-v1';status='blocked';error_code=$failureCode} |
-        ConvertTo-Json -Compress
+    $blocked = [ordered]@{
+        schema = 'native-hogp-target-pnp-verification-v1'
+        status = 'blocked'
+        error_code = $failureCode
+    }
+    if ($null -ne $targetDiagnostic) { $blocked.target_diagnostic = $targetDiagnostic }
+    $blocked | ConvertTo-Json -Depth 6 -Compress
     exit 1
 }

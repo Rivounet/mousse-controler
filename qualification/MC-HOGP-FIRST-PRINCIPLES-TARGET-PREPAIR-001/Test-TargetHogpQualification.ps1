@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'NativeHogpPnp.ps1')
+. (Join-Path $PSScriptRoot 'TargetHogpEvidence.ps1')
 
 function Assert-Test([bool]$Condition, [string]$Label) {
     if (!$Condition) { throw "Failed: $Label" }
@@ -56,7 +57,57 @@ $result = ConvertTo-NativeHogpPnpEvidence @($endpoint,$hid,$battery,$dis) $diges
 Assert-Test (!$result.native_hogp_present_healthy) 'unhealthy Device Information fails full gate'
 $dis.ProblemCode = 0
 
-$sources = @('TargetHogpQualification.cs','NativeHogpPnp.ps1','Verify-NativeHogpTarget.ps1')
+$safeDiagnostic = ConvertTo-SafeTargetDiagnostic ([pscustomobject]@{
+    schema = 'native-hogp-target-qualification-v1'
+    status = 'blocked'
+    target = 'DESKTOP-NPIHO8K'
+    mode = 'verify'
+    session = [Int64]65
+    pair_attempted = $false
+    application_gatt_connection_requested = $true
+    application_gatt_connection_persistent = $false
+    application_gatt_connection_released = $true
+    mouse_effect_observed = $false
+    paired_aep_sha256 = ('A' * 64)
+    gatt_hid_service_count = [Int64]1
+    gatt_battery_service_count = [Int64]1
+    gatt_device_information_service_count = [Int64]0
+    gatt_pnp_id_characteristic_count = [Int64]0
+    error_code = 'gatt_required_service_shape_unverified'
+    ignored_untrusted_field = 'not published'
+})
+Assert-Test ($safeDiagnostic.session -is [Int64] -and $safeDiagnostic.session -eq 65 -and
+    $safeDiagnostic.gatt_hid_service_count -eq 1 -and
+    $safeDiagnostic.application_gatt_connection_released -eq $true -and
+    $safeDiagnostic.PSObject.Properties.Name -cnotcontains 'ignored_untrusted_field') `
+    'safe diagnostic preserves Int64 evidence and drops unknown fields'
+$unsafeDiagnosticRejected = $false
+try {
+    ConvertTo-SafeTargetDiagnostic ([pscustomobject]@{ session = [double]1 }) | Out-Null
+} catch { $unsafeDiagnosticRejected = $true }
+Assert-Test $unsafeDiagnosticRejected 'safe diagnostic rejects non-integral numeric types'
+$unsafeScalarCases = @(
+    [pscustomobject]@{ status = [Int64]1 },
+    [pscustomobject]@{ error_code = $true },
+    [pscustomobject]@{ paired_aep_sha256 = @(('A' * 64)) },
+    [pscustomobject]@{ container_sha256 = [pscustomobject]@{ value = ('A' * 64) } },
+    [pscustomobject]@{
+        pairing_task_gate = [pscustomobject]@{
+            exists = $true; task_enabled = $false
+            enabled_trigger_count = [Int64]1; verdict = @('BLOCKED')
+        }
+    }
+)
+foreach ($unsafe in $unsafeScalarCases) {
+    $rejected = $false
+    try { ConvertTo-SafeTargetDiagnostic $unsafe | Out-Null } catch { $rejected = $true }
+    Assert-Test $rejected 'safe diagnostic rejects non-string text and hash values'
+}
+
+$sources = @(
+    'TargetHogpQualification.cs', 'NativeHogpPnp.ps1',
+    'TargetHogpEvidence.ps1', 'Verify-NativeHogpTarget.ps1'
+)
 $code = ($sources | ForEach-Object { Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot $_) }) -join "`n"
 Assert-Test ($code -notmatch '\b(MaintainConnection|GattSession|UnpairAsync|SendInput)\b') 'no persistent GATT session, input or unpair entry point'
 Assert-Test ([regex]::Matches($code,'BluetoothLEDevice\.FromIdAsync').Count -eq 1 -and
