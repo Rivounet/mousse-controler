@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import re
 import unittest
 
 
@@ -15,6 +16,15 @@ EVIDENCE = (
     / "MC-HOGP-FIRST-PRINCIPLES-001"
     / "evidence"
     / "local-prepair-summary.json"
+)
+BACKEND_ADVERTISEMENT_EVIDENCE = EVIDENCE.with_name(
+    "backend-advertisement-summary.json"
+)
+TARGET_EVIDENCE = (
+    ROOT
+    / "qualification"
+    / "MC-HOGP-FIRST-PRINCIPLES-TARGET-PREPAIR-001"
+    / "evidence"
 )
 
 
@@ -66,6 +76,42 @@ class HogpFirstPrinciplesContractTests(unittest.TestCase):
         self.assertIn('Name="Rivounet.MousseControler.Hogp.Qualification"', manifest)
         self.assertIn('Version="1.0.0.2"', manifest)
         self.assertIn('Alias="mousse-hogp-qualification.exe"', manifest)
+
+    def test_real_advertisement_gate_preserves_product_separation(self) -> None:
+        backend = json.loads(BACKEND_ADVERTISEMENT_EVIDENCE.read_text(encoding="utf-8"))
+        target = json.loads(
+            (TARGET_EVIDENCE / "advertisement-summary.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertEqual(backend["qualification_package"]["version_installed"], "1.0.0.2")
+        self.assertFalse(backend["production_package"]["modified"])
+        self.assertFalse(backend["production_package"]["started"])
+        self.assertEqual(backend["provider"]["subscriber_count"], 0)
+        self.assertFalse(backend["provider"]["report_emitted"])
+        self.assertEqual(target["status"], "ADVERTISEMENT_OBSERVED")
+        self.assertEqual(target["windows"][0]["exit_code"], 0)
+        self.assertTrue(target["advertisement_checks"]["same_address_and_type"])
+        self.assertEqual(
+            backend["target_observation"]["window_identity_sha256"],
+            target["windows"][0]["window_identity_sha256"],
+        )
+
+    def test_target_evidence_is_redacted_and_records_persistent_blocker(self) -> None:
+        evidence = json.loads(
+            (TARGET_EVIDENCE / "exclusivity-summary.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(evidence["verdict"], "BLOCKED")
+        self.assertEqual(evidence["final"]["control_running_instances"], 0)
+        self.assertTrue(evidence["final"]["control_enabled"])
+        self.assertFalse(evidence["rollback"]["executed"])
+        serialized = json.dumps(evidence, ensure_ascii=False)
+        self.assertIsNone(
+            re.search(
+                r"[A-Za-z]:[\\/](?:Users|Program Files|Windows|ProgramData)[\\/]",
+                serialized,
+            )
+        )
 
 
 if __name__ == "__main__":

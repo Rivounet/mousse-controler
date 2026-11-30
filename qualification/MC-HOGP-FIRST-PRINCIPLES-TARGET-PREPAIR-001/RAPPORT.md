@@ -1,8 +1,16 @@
 # Protocole HOGP natif — préparation de la cible avant appairage
 
-**Verdict au 30 novembre 2026 sur DESKTOP-NPIHO8K — NOT_READY.** La cible est apte au rôle Central BLE et possède le pilote HID LE Microsoft. L’outil qualificatif est compilé et ses tests synthétiques passent. Le superviseur installé `HogpControlAgent.exe` reste actif en session 1. L’outil refuse l’appairage en sa présence pour éviter de confondre une activité applicative avec l’attachement natif. Aucun accès GATT de ce superviseur n’a été observé ou testé pendant ce mandat.
+**Gate de publicité du 30 novembre 2026 sur DESKTOP-NPIHO8K — ADVERTISEMENT_OBSERVED.** Le binaire scellé a identifié en une fenêtre une annonce unique avec le nom exact `MINI-PC-BACKEND`, le type `ConnectableUndirected` et le service HID `0x1812` pour la même identité radio. Les inventaires avant et après n’ont trouvé aucun processus applicatif concurrent connu ni tâche associée en cours. La tâche historique est restée `Ready` et activée pendant cette gate. [Preuve de publicité](evidence/advertisement-summary.json)
 
-## Constat actuel
+L’empreinte radio est liée à cette fenêtre. L’observation ne prouve ni le bond, ni le lien, ni l’attachement du pilote natif.
+
+**Gate d’exclusivité du 30 novembre 2026 sur DESKTOP-NPIHO8K — BLOCKED.** Le Planificateur a arrêté le superviseur de qualification. Son déclencheur d’ouverture de session reste actif après le refus de désactivation `0x80070005` en contexte non élevé. L’observateur a été recompilé à l’identique pour la gate de publicité. [Preuve d’exclusivité](evidence/exclusivity-summary.json)
+
+Quatre relevés sur 12,3 secondes, puis un contrôle final, ont trouvé zéro processus applicatif concurrent connu. La tâche ControlAgent reste `Ready` et activée. La tâche Maintenance reste `Ready` sans déclencheur. L’inventaire porte sur les tâches et processus applicatifs identifiables. Les clients GATT système sont hors de sa visibilité.
+
+La définition ControlAgent étant conservée et activée, le retour arrière consiste à exécuter `Start-ScheduledTask -TaskPath '\' -TaskName 'MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent'` puis à vérifier l’état `Running` et l’unique processus attendu. Le retour arrière est documenté et n’a pas été exécuté.
+
+## Constat lors de la préparation initiale
 
 | Contrôle | Observation |
 |---|---|
@@ -29,12 +37,27 @@ Les services relevés par PnP sont des observations de l’inventaire natif. L�
 
 ## Gate interactive suivante, à autoriser séparément
 
-1. Rendre le parcours natif exclusif. Obtenir l’autorisation requise pour suspendre le superviseur de qualification sur la cible, puis constater l’absence de ce processus, d’une tâche de reconnexion active ou planifiée, d’un outil de pairing concurrent et de tout client GATT vers le profil HID. Vérifier également l’exclusivité côté pair.
-2. Faire annoncer le pair de qualification sous le nom exact `MINI-PC-BACKEND`. Dans la session console de la cible, lancer `TargetHogpQualification.exe --observe` et relever `window_identity_sha256`. Arrêter si l’identité, la publicité connectable ou l’UUID HID ne sont pas prouvés.
-3. Après nouvel ordre explicite, lancer une fois `TargetHogpQualification.exe --pair <window_identity_sha256> --approve-interactive-pairing`, puis laisser l’opérateur valider le dialogue Windows. Un bond existant, un autre candidat, un résultat incomplet ou une protection non prouvée arrête la gate. Aucun second appairage automatique.
-4. Utiliser `Verify-NativeHogpTarget.ps1 -PairedAepSha256 <paired_aep_sha256>`. Exiger le bond chiffré, le lien observé et le nœud HID natif sain. Recouper avec l’abonnement constaté côté pair. Battery et Device Information restent des observations séparées. Toute mesure d’effet souris exige une autre autorisation.
+L’ancien superviseur est arrêté pour la session courante et l’annonce a été
+observée avec succès. Aucun logoff ou redémarrage n’est permis tant que sa tâche
+reste activée.
 
-Les points encore non prouvés sont l’annonce du pair, la résolution WinRT de l’annonce, l’apparition du dialogue, le bond, le rattachement PnP, la présence durable du profil natif et la reprise après interruption. Si la réénumération du bond est retardée, le mode appairage fournit `resolved_aep_sha256` pour une vérification passive ultérieure. L’appairage n’est pas à rejouer sur ce seul motif. Le niveau de protection persistant et la réussite du chemin interactif restent à mesurer sur cette version de Windows.
+1. Après confirmation immédiate de l’opérateur, relancer l’annonce de
+   qualification puis exécuter exactement une fois
+   `TargetHogpQualification.exe --pair <window_identity_sha256>
+   --approve-interactive-pairing`. L’opérateur valide le dialogue Windows. Un
+   bond existant, un autre candidat, un résultat incomplet ou une protection non
+   prouvée arrête la gate. Aucun second appairage automatique.
+2. Utiliser `Verify-NativeHogpTarget.ps1 -PairedAepSha256
+   <paired_aep_sha256>`. Exiger le bond chiffré, le lien observé et le nœud HID
+   natif sain. Recouper avec l’abonnement constaté côté pair. Battery et Device
+   Information restent des observations séparées. Toute mesure d’effet souris
+   exige une autre autorisation.
+
+Les points encore non prouvés sont l’apparition et la validation du dialogue,
+le bond, le rattachement PnP, la forme GATT complète, la présence durable du
+profil natif et la reprise après interruption. Si la réénumération du bond est
+retardée, le mode appairage fournit `resolved_aep_sha256` pour une vérification
+passive ultérieure. L’appairage n’est pas à rejouer sur ce seul motif.
 
 ## Vérifications et retour arrière
 

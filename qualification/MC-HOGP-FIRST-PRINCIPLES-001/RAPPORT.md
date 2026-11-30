@@ -43,23 +43,57 @@ reception de rapports. Apres appairage, les preuves autoritatives seront le
 noeud `BTHLEDEVICE` HID present et sain, son pilote Microsoft, l'abonnement du
 Report Host et un effet borne mesure independamment.
 
+## Gate de publicite reelle
+
+Le package MSIX de qualification `1.0.0.2`, signe par le meme certificat de
+confiance que le rollback `1.0.0.1`, a ete installe sans remplacer l'identite
+de production `1.0.0.3`. Le provider a ete lance au premier plan, a publie une
+annonce `Started` sans abonne, puis l'observateur independant de la cible a
+confirme en une seule fenetre le nom exact `MINI-PC-BACKEND`, le type
+`ConnectableUndirected` et le service HID `0x1812` sur la meme identite radio.
+
+L'arret WinRT n'a pas atteint l'etat `Stopped` dans la borne de trois secondes ;
+le processus de qualification a donc ete termine de maniere fail-closed. Aucun
+rapport HID n'avait ete emis et aucun abonne n'etait present. Cette anomalie de
+nettoyage est conservee comme finding de persistance et devra etre requalifiee
+au redemarrage du provider.
+
+Preuve expurgee :
+[`evidence/backend-advertisement-summary.json`](evidence/backend-advertisement-summary.json).
+
+## Contrainte de plateforme a trancher apres appairage
+
+HOGP exige un Device Information Service et une caracteristique PnP ID. Or
+Windows reserve le Device Information Service aux composants systeme et renvoie
+`DisabledByPolicy` lorsqu'une application tente de le publier. La gate
+post-appairage doit donc determiner si Windows l'expose automatiquement au Report
+Host ; sinon, cette architecture GATT applicative sera un `NO-GO` HOGP conforme,
+independamment de la presence du service HID.
+
+Sources primaires : [HOGP 1.0](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/HOGP_v1.0/out/en/index-en.html),
+[serveur GATT Windows et services reserves](https://learn.microsoft.com/windows/uwp/devices-sensors/gatt-server).
+
 ## Verification logicielle courante
 
-- contrats HOGP, appairage, PositionAgent et MSIX : `31/31 PASS` ;
+- contrats HOGP, appairage, PositionAgent et MSIX : `37/37 PASS` ;
 - compilation `PositionAgent.exe` : `PASS` ;
-- MSIX de qualification `1.0.0.2` : construit et signe, non installe a ce
-  stade ;
-- aucune publicite, connexion, notification, action HID ou ceremonie
+- MSIX de qualification `1.0.0.2` : construit, signe, verifie et installe ;
+- publicite et observation cible : `PASS`, un candidat unique, zero abonne ;
+- aucune connexion GATT applicative, notification, action HID ou ceremonie
   d'appairage executee.
 
 ## Gates restantes
 
-1. Reconciliation de l'outillage cible independant.
-2. Publication de l'annonce de qualification et observation cible.
-3. Unique ceremonie Windows d'appairage validee par l'utilisateur.
-4. Preuve bond, services complets, pilote HID natif et abonne unique.
-5. Rapport neutre puis mouvement minimal sur la surface sure.
-6. Persistance apres recreation du provider, redemarrage cible et mise a jour
+1. Unique ceremonie Windows d'appairage validee par l'utilisateur.
+2. Preuve bond, services complets, pilote HID natif et abonne unique.
+3. Rapport neutre puis mouvement minimal sur la surface sure.
+4. Persistance apres recreation du provider, redemarrage cible et mise a jour
    du code, sans nouveau consentement.
+
+La tache historique ControlAgent de la cible est arretee dans la session
+courante mais reste activee avec un declencheur a l'ouverture de session, sa
+desactivation non elevee ayant ete refusee par Windows (`0x80070005`). Aucun
+logoff ou redemarrage cible n'est autorise tant que cette concurrence durable
+n'est pas resolue.
 
 La fusion et toute activation de production restent hors perimetre.

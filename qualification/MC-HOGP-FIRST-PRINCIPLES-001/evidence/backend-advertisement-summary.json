@@ -1,0 +1,58 @@
+{
+  "schema": "mousse-hogp-first-principles-backend-advertisement-v1",
+  "captured_at": "2026-11-30",
+  "host": "MINI-PC-BACKEND",
+  "git_head_at_gate": "584004e7079c6d677d6d1a9e17f0b6e2238c331f",
+  "qualification_package": {
+    "identity": "Rivounet.MousseControler.Hogp.Qualification",
+    "version_before": "1.0.0.1",
+    "version_installed": "1.0.0.2",
+    "status": "Ok",
+    "signature": "Valid",
+    "sha256": "B69C54E6264E41282B06454F47EE68AD4053A6BAEEA799F917E6AD18969CEF05",
+    "rollback_version": "1.0.0.1",
+    "rollback_sha256": "6F9AB97E78EECDD8374EADA9AEB3A5F861ED83F5E027727F701897AA9B68E2D7",
+    "same_signer_as_rollback": true
+  },
+  "production_package": {
+    "identity": "Rivounet.MousseControler.Hogp",
+    "version": "1.0.0.3",
+    "status": "Ok",
+    "modified": false,
+    "started": false
+  },
+  "provider": {
+    "prepared": true,
+    "advertisement_status": "Started",
+    "subscriber_count": 0,
+    "authorized_subscriber": false,
+    "buttons": 0,
+    "report_emitted": false,
+    "clean_stop_confirmed": false,
+    "stop_error": "advertising_status_remained_started_within_bounded_wait",
+    "fail_closed_process_exit": true
+  },
+  "target_observation": {
+    "status": "ADVERTISEMENT_OBSERVED",
+    "windows": 1,
+    "window_identity_sha256": "8A9A09E0E3041080A5BCCBF4A3C94EEFB6A4C3384B10A7999AF3BE985A5EA709",
+    "exact_name": true,
+    "connectable_undirected": true,
+    "hid_0x1812": true,
+    "same_address_and_type": true,
+    "known_competing_processes": 0
+  },
+  "not_executed": [
+    "pairing",
+    "application GATT connection",
+    "notification",
+    "HID report",
+    "mouse action",
+    "production start"
+  ],
+  "verdict": "ADVERTISEMENT_GATE_PASS_WITH_CLEANUP_FINDING",
+  "open_findings": [
+    "provider stop must be requalified during the persistence gate",
+    "target historical control task remains enabled for the next logon"
+  ]
+}

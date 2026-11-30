@@ -1,0 +1,193 @@
+{
+  "schema": "native-hogp-target-exclusivity-v1",
+  "verdict": "BLOCKED",
+  "blocker": "control_task_enabled_with_logon_trigger_and_disable_access_denied",
+  "target": "DESKTOP-NPIHO8K",
+  "source_commit": "3beed467ee0cc2d9d1c04d54db0b138eb463fdf4",
+  "branch": "qualification/mc-hogp-first-principles-target-prepair-001",
+  "source_worktree_clean": true,
+  "task_before": {
+    "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent",
+    "path": "\\",
+    "state": "Running",
+    "enabled": true,
+    "executable": "HogpControlAgent.exe",
+    "arguments": "--config hogp-control-agent.json",
+    "working_directory": "Program Files qualification scope MC-HOGP-NATIVE-OWNER-001",
+    "config_scope": "ProgramData qualification scope MC-HOGP-NATIVE-OWNER-001",
+    "command_identity_sha256": "3E2103550BDD22F1482E4CF52DCF68239458C50408493B67C59240A61CC72B1C",
+    "task_action_matched_process_command": true,
+    "pid": 8512,
+    "session": 1,
+    "process_start_utc": "2026-11-30T16:18:27.6334680Z",
+    "triggers": [
+      {
+        "type": "MSFT_TaskLogonTrigger",
+        "enabled": true
+      }
+    ],
+    "restart_count": 5
+  },
+  "utc_before": "2026-11-30T19:21:51.2365587Z",
+  "operations": {
+    "context_elevated": false,
+    "disable_control_task": {
+      "result": "access_denied",
+      "windows_code": "0x80070005"
+    },
+    "stop_control_task": {
+      "result": "accepted",
+      "definition_preserved": true
+    },
+    "completed_utc": "2026-11-30T19:21:51.9663091Z"
+  },
+  "watch": {
+    "started_utc": "2026-11-30T19:22:34.8513224Z",
+    "sample_span_seconds": 12.3,
+    "samples": [
+      {
+        "utc": "2026-11-30T19:22:38.5592747Z",
+        "known_processes": [],
+        "tasks": [
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 1,
+            "restart_count": 5
+          },
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-Maintenance",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 0,
+            "restart_count": 0
+          }
+        ]
+      },
+      {
+        "utc": "2026-11-30T19:22:42.7045569Z",
+        "known_processes": [],
+        "tasks": [
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 1,
+            "restart_count": 5
+          },
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-Maintenance",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 0,
+            "restart_count": 0
+          }
+        ]
+      },
+      {
+        "utc": "2026-11-30T19:22:46.5226824Z",
+        "known_processes": [],
+        "tasks": [
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 1,
+            "restart_count": 5
+          },
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-Maintenance",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 0,
+            "restart_count": 0
+          }
+        ]
+      },
+      {
+        "utc": "2026-11-30T19:22:50.8595447Z",
+        "known_processes": [],
+        "tasks": [
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 1,
+            "restart_count": 5
+          },
+          {
+            "name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-Maintenance",
+            "state": "Ready",
+            "enabled": true,
+            "enabled_trigger_count": 0,
+            "restart_count": 0
+          }
+        ]
+      }
+    ]
+  },
+  "final": {
+    "utc": "2026-11-30T19:23:52.1342036Z",
+    "control_state": "Ready",
+    "control_enabled": true,
+    "control_running_instances": 0,
+    "control_trigger_enabled": 1,
+    "known_agent_processes": [],
+    "maintenance_state": "Ready",
+    "maintenance_trigger_count": 0,
+    "executable_sha256": "038E8DCE3F708B736D4FF38DB8D1F2E6C9AEBE0201CFB939921C2515D06C602F",
+    "config_sha256": "DEFD6AD438C9AA531AE9FB6BB15FE94357265A3E79C5B4E31E20A5A1E0089C0F"
+  },
+  "rollback": {
+    "expected_enabled": true,
+    "expected_state": "Running",
+    "original_task_definition_retained": true,
+    "enable_step_required": false,
+    "command": "Start-ScheduledTask -TaskPath '\\' -TaskName 'MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent'",
+    "verify": "Running, Limited, Interactive; exactly one process in session 1 with the original executable, arguments and hashes",
+    "executed": false
+  },
+  "software_checks": {
+    "build_warn_as_error": "PASS",
+    "compiler_version": "4.8.0-7.23558.1 (e0917286)",
+    "compiler_sha256": "C9B43DB498213E8E8CA5D7E03A25DEFDDA2031D5E025553B8EB9773F79EBD226",
+    "binaries": [
+      {
+        "file": "TargetHogpQualification.exe",
+        "sha256": "4C65AF6B3D9047765A856358FD78B834FE65DB7D31C5D82CFFFEEEA735CC58CA",
+        "bytes": 16384,
+        "sdk": "10.0.26100.0",
+        "matches_sealed_preparation": true
+      },
+      {
+        "file": "TargetHogpQualificationTests.exe",
+        "sha256": "21E03C0F436F44485ADA4E9719A1FCA8EC9687B4B0651FB2C4130EE013EDF2B0",
+        "bytes": 18432,
+        "sdk": "10.0.26100.0",
+        "matches_sealed_preparation": true
+      }
+    ],
+    "csharp_tests": "PASS: host, approval, hash pins, advertisement resolution, redaction",
+    "powershell_7": "PASS: PnP correlation, health, ambiguity, redaction, and static native-only contract",
+    "powershell_5_1_test": "BLOCKED_EXECUTION_POLICY",
+    "powershell_parse_7": 4,
+    "powershell_parse_5_1": 4
+  },
+  "limits": {
+    "application_inventory_only": true,
+    "system_gatt_clients_observed": false,
+    "maintenance_task_has_no_trigger_and_was_not_started": true
+  },
+  "actions": {
+    "observe": 0,
+    "bluetooth_changes": 0,
+    "pair": 0,
+    "unpair": 0,
+    "gatt_connections": 0,
+    "hid_reports": 0,
+    "uac": 0,
+    "reboot": 0,
+    "publish": 0
+  }
+}
