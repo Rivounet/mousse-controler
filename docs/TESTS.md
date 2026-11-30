@@ -110,13 +110,17 @@ Une identité de contrôle reste exclue lorsque le plan est désactivé. Le mode
 `position-only` exclut lui aussi la clé de contrôle et les tests observent
 l'effacement des secrets lorsque la composition échoue ou que le serveur ferme.
 
-`tests/contract/test_hogp_control_agent_contract.py` interdit au runtime cible
-les API GATT, de pairage et d'injection, exige les quatre empreintes PnP/AEP,
+`tests/contract/test_hogp_control_agent_contract.py` n'autorise au runtime cible
+qu'un probe GATT HID ponctuel, borné et libéré. Il interdit `GattSession`,
+`MaintainConnection`, le pairage et l'injection, exige les quatre empreintes PnP/AEP,
 le binaire `pnputil` système exact et une tâche distincte `RunLevel=Highest`.
 Il impose aussi une énumération AEP limitée par le sélecteur Windows des seuls
 périphériques BLE appairés, bornée à 30 secondes. Cette contrainte couvre la
 régression matérielle où l'énumération BLE générale dépassait dix secondes sur
-`DESKTOP-NPIHO8K` ; le sélecteur ne crée aucun client BLE ou GATT.
+`DESKTOP-NPIHO8K` ; le sélecteur seul ne crée aucun client BLE ou GATT. Le probe
+autorisé exige `FromIdAsync`, la découverte HID `Uncached`, exactement un
+service, puis la libération de chaque service et du device, y compris après une
+terminaison tardive d'une opération bornée.
 Le profil `build` compile ce runtime séparément ; aucun test logiciel ne lance
 de commande PnP ou Bluetooth réelle.
 Le contrat exige aussi l'inspection d'identités sans identifiant brut, l'état
@@ -142,6 +146,10 @@ une reprise fictive : la rotation traverse une section critique commune à
 l'arrêt du processus et à l'intention d'arrêt du contrôleur. Un compteur
 d'époque garantit également qu'une intention d'arrêt publiée pendant
 `transport.start()` gagne avant l'activation du contrôleur.
+Les tests d'intégration et système vérifient aussi que
+`hogp_control_status` traverse la couche application sans effet HID, reste
+indisponible lorsque le plan de contrôle n'existe pas et n'expose aucune des
+quatre identités enrôlées ni identifiant de commande.
 
 ## Assemblage système hermétique
 

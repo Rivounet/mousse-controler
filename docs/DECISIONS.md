@@ -458,3 +458,43 @@ fictive n'est publiée pendant l'arrêt. Les acquittements persistés restent li
 à une commande connue et ne sont retirés qu'après écho exact du backend. Cet
 écho confirme la réception d'un état cible authentifié, même après rotation ou
 redémarrage backend ; il ne valide ni ne supprime une autre commande courante.
+
+## D-082 — Amorçage HID ponctuel et frontière privilégiée persistante (30 novembre 2026)
+
+**Constat matériel :** pendant le run
+`80d22648-27e6-4165-a527-191074a6dc58`, un redémarrage PnP de l'endpoint pairé
+a été acquitté sans faire réapparaître l'enfant HID. En revanche,
+`PairingTool Connect` a ouvert l'unique AEP chiffré attendu, obtenu avec succès
+l'unique service HID puis libéré le processus ; l'enfant HID natif est apparu
+ensuite et Windows s'est abonné seul. Après recréation du provider, la même
+absence s'est reproduite. Le défaut est donc une découverte de service native
+non amorcée, pas un besoin de second Report Host persistant.
+
+**Décision :** en qualification seulement, `HogpControlAgent` peut exécuter
+`probe_hid_service`. La commande exige l'AEP exact, appairé et unique, les
+quatre identités enrôlées, un adaptateur sain, une radio active, l'élévation et
+les politiques locale/backend. Elle ouvre le device par `FromIdAsync`, exige
+exactement un service HID en lecture `Uncached`, libère chaque service et le
+device, puis attend l'enfant HID comme postcondition. Elle n'ouvre aucun
+`GattSession`, ne maintient aucune connexion, ne paire rien et ne lit, n'écrit
+ou n'injecte aucun rapport. Toute ressource produite tardivement après timeout
+est aussi libérée.
+Cette décision amende donc l'interdiction absolue de client GATT de D-079 et
+D-080, uniquement pour ce probe fini ; leurs interdictions de possession
+persistante, de pairage et de transport souris restent inchangées.
+
+**Frontière de privilège :** la tâche dédiée `RunLevel=Highest`, installée une
+fois avec le binaire et la configuration protégés par empreinte/ACL, est
+l'unique frontière élevée des opérations courantes. Après ce provisioning, le
+démarrage au logon, les rapports, les récupérations et le diagnostic expurgé
+`hogp_control_status` passent par le runtime/API sans nouvelle invite UAC.
+L'UAC reste activé ; installer ou remplacer les artefacts protégés et
+désinstaller demeurent des opérations administratives explicites.
+
+**Conséquence :** `allow_hid_service_probe` et `AllowHidServiceProbe` restent
+`false` par défaut et distincts des deux redémarrages PnP. Pour la nouvelle
+qualification, le probe est activé et le redémarrage d'endpoint inefficace est
+désactivé. La production `mini-pc-backend` n'est ni utilisée ni modifiée. La
+correction reste `MATÉRIEL_NON_REQUALIFIÉE` tant que le même SHA n'a pas prouvé
+recréation provider, cycle radio, redémarrage cible, abonné autorisé unique et
+actions bornées sur la surface sûre.

@@ -20,7 +20,7 @@ PC cible Windows : pile Bluetooth et souris HID natives Windows
            │ GetCursorPos / écrans / session / capture explicitement demandée
            └── HTTPS sortant + certificat épinglé + HMAC/anti-rejeu ──► mini-pc-backend
   HogpControlAgent distinct (optionnel, actions désactivées par défaut)
-           │ état radio/PnP/HID + acquittements ; aucune API GATT/HID
+           │ état radio/PnP/HID + acquittements ; probe GATT ponctuel optionnel
            └── HTTPS sortant `/v1/hogp-control` ───────────────────────► plan de contrôle backend
 ```
 
@@ -85,11 +85,15 @@ qualifient pas `DESKTOP-NPIHO8K`.
   une action. Il ne reçoit aucune commande souris et n'est pas un service caché.
 - **Agent de contrôle HOGP** : observe exclusivement les identités enrôlées et
   l'état Windows Bluetooth/PnP/HID. Une réponse API peut demander un unique
-  redémarrage PnP borné si la politique backend et la politique locale
-  l'autorisent, si le runtime est élevé et si toutes les empreintes concordent.
+  probe HID ou redémarrage PnP borné si la politique backend et la politique
+  locale l'autorisent, si le runtime est élevé et si toutes les empreintes
+  concordent. Le probe ouvre l'unique AEP appairé attendu, exige exactement un
+  service HID non caché, puis libère tous les services et le device avant la
+  postcondition PnP. Il ne maintient aucune session et ne lit ni n'écrit aucun
+  rapport HID.
   Il utilise uniquement le sélecteur statique Windows des périphériques BLE
-  déjà appairés, sans instancier `BluetoothLEDevice`, ouvrir `GattSession` ou
-  découvrir un service GATT.
+  déjà appairés. `GattSession`, `MaintainConnection`, le pairage et les API
+  d'entrée restent interdits.
   Cet « agent cible » désigne le runtime applicatif déployé
   `HogpControlAgent.exe`, jamais l'agent Codex utilisé pour l'installation ou le
   diagnostic.
@@ -101,6 +105,10 @@ qualifient pas `DESKTOP-NPIHO8K`.
   ne retire sa commande courante que si leurs identifiants correspondent. Dans
   une même réponse, cet écho reçu est prioritaire sur une expiration simultanée
   d'une autre commande ; l'expiration reste mémorisée pour le cycle suivant.
+  Son installation `RunLevel=Highest` constitue la frontière privilégiée
+  persistante : après le provisioning administratif initial, les observations,
+  reprises et diagnostics courants passent par le runtime/API sans nouvelle
+  invite UAC. L'UAC n'est ni désactivé ni contourné.
 - **LAN** : HTTPS sur réseau privé, certificat épinglé, HMAC-SHA-256, anti-rejeu,
   séquence, horodatage, secrets protégés, aucun port entrant sur la cible.
   Toute identité de clé déclarée pour le plan de contrôle reste réservée à

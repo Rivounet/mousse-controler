@@ -42,6 +42,7 @@ class HogpControlPolicy:
     hid_pnp_instance_sha256: str
     allow_adapter_restart: bool = False
     allow_endpoint_restart: bool = False
+    allow_hid_service_probe: bool = False
     command_ttl_seconds: int = 60
     command_cooldown_seconds: int = 300
     endpoint_recovery_grace_seconds: int = 30
@@ -56,7 +57,10 @@ class HogpControlPolicy:
             "hid_pnp_instance_sha256",
         ):
             object.__setattr__(self, name, _sha256(getattr(self, name), name))
-        for name in ("allow_adapter_restart", "allow_endpoint_restart"):
+        for name in (
+            "allow_adapter_restart", "allow_endpoint_restart",
+            "allow_hid_service_probe",
+        ):
             if not isinstance(getattr(self, name), bool):
                 raise ValueError(f"{name} must be boolean")
         for name in (
@@ -103,6 +107,8 @@ class HogpControlCoordinator:
         self._attempted: set[tuple[str, str]] = set()
         self._last_command_monotonic_ms: int | None = None
         self._last_ack: dict[str, str] | None = None
+        self._last_report: dict[str, Any] | None = None
+        self._last_report_monotonic_ms: int | None = None
         self._endpoint_missing_since_monotonic_ms: int | None = None
 
     @property
@@ -125,6 +131,38 @@ class HogpControlCoordinator:
             self._attempted.clear()
             self._endpoint_missing_since_monotonic_ms = None
             return selected
+
+    def status(self) -> dict[str, Any]:
+        """Return a redacted control-plane snapshot for loopback diagnostics."""
+
+        now_monotonic_ms = self._monotonic_ms()
+        with self._lock:
+            report = dict(self._last_report) if self._last_report is not None else None
+            if report is not None:
+                reported_generation = report.pop("provider_generation", None)
+                report["provider_generation_matches_current"] = (
+                    reported_generation in (None, self._provider_generation)
+                )
+                report["age_ms"] = max(
+                    0,
+                    now_monotonic_ms - int(self._last_report_monotonic_ms or 0),
+                )
+            return {
+                "enabled": True,
+                "provider_generation": self._provider_generation,
+                "last_report": report,
+                "outstanding_action": (
+                    str(self._outstanding["action"])
+                    if self._outstanding is not None else None
+                ),
+                "last_acknowledgment_state": (
+                    str(self._last_ack["state"])
+                    if self._last_ack is not None else None
+                ),
+                "allow_adapter_restart": self._policy.allow_adapter_restart,
+                "allow_endpoint_restart": self._policy.allow_endpoint_restart,
+                "allow_hid_service_probe": self._policy.allow_hid_service_probe,
+            }
 
     @staticmethod
     def _boolean_status(
@@ -241,6 +279,16 @@ class HogpControlCoordinator:
                 advertising = False
                 authorized = False
                 transport_available = False
+            self._last_report = {
+                "provider_generation": report.get("provider_generation"),
+                "radio_present": report["radio_present"],
+                "radio_state": report["radio_state"],
+                "adapter_problem_code": report["adapter_problem_code"],
+                "paired": report["paired"],
+                "hid_present": report["hid_present"],
+                "elevated": report["elevated"],
+            }
+            self._last_report_monotonic_ms = now_monotonic_ms
             acknowledgment = report.get("acknowledgment")
             received_acknowledgment: dict[str, str] | None = None
             if acknowledgment is not None:
@@ -293,6 +341,13 @@ class HogpControlCoordinator:
                          report["adapter_problem_code"] != 0)):
                     command = self._new_command(
                         "restart_bluetooth_adapter", now_ms, now_monotonic_ms,
+                    )
+                elif (self._policy.allow_hid_service_probe and endpoint_missing and
+                      (endpoint_grace_elapsed or
+                       report.get("provider_generation") not in
+                       (None, self._provider_generation))):
+                    command = self._new_command(
+                        "probe_hid_service", now_ms, now_monotonic_ms,
                     )
                 elif (self._policy.allow_endpoint_restart and endpoint_missing and
                       (endpoint_grace_elapsed or

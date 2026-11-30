@@ -194,7 +194,10 @@ def _hogp_control_policy(config: dict[str, Any]) -> HogpControlPolicy | None:
         raise ValueError("hogp_control.enabled must be boolean")
     if not enabled:
         return None
-    for name in ("allow_adapter_restart", "allow_endpoint_restart"):
+    for name in (
+        "allow_adapter_restart", "allow_endpoint_restart",
+        "allow_hid_service_probe",
+    ):
         if not isinstance(selected.get(name, False), bool):
             raise ValueError(f"hogp_control.{name} must be boolean")
     string_values: dict[str, str] = {}
@@ -224,6 +227,7 @@ def _hogp_control_policy(config: dict[str, Any]) -> HogpControlPolicy | None:
         hid_pnp_instance_sha256=string_values["hid_pnp_instance_sha256"],
         allow_adapter_restart=selected.get("allow_adapter_restart", False),
         allow_endpoint_restart=selected.get("allow_endpoint_restart", False),
+        allow_hid_service_probe=selected.get("allow_hid_service_probe", False),
         command_ttl_seconds=integer_values["command_ttl_seconds"],
         command_cooldown_seconds=integer_values["command_cooldown_seconds"],
         endpoint_recovery_grace_seconds=integer_values[
@@ -400,6 +404,7 @@ def build_runtime(
             actions,
             capture_broker,
             coordinator,
+            hogp_control=hogp_control,
         )
         gateway = CommandGateway(
             command_token,

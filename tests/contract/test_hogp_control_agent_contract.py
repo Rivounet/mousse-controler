@@ -6,17 +6,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class HogpControlAgentContractTests(unittest.TestCase):
-    def test_control_agent_never_becomes_a_gatt_or_input_client(self) -> None:
+    def test_control_agent_only_uses_a_bounded_disposable_gatt_probe(self) -> None:
         source = (ROOT / "src" / "hogp-control-agent" / "HogpControlAgent.cs").read_text(
             encoding="utf-8"
         )
 
         for forbidden in (
-            "BluetoothLEDevice.FromIdAsync",
             "BluetoothLEDevice.FromBluetoothAddressAsync",
             "GattSession",
             "MaintainConnection",
-            "GetGattServices",
             "PairAsync",
             "UnpairAsync",
             "SendInput",
@@ -24,6 +22,16 @@ class HogpControlAgentContractTests(unittest.TestCase):
             "mouse_event",
         ):
             self.assertNotIn(forbidden, source)
+        self.assertIn("BluetoothLEDevice.FromIdAsync", source)
+        self.assertIn("GetGattServicesForUuidAsync", source)
+        self.assertIn("GattServiceUuids.HumanInterfaceDevice", source)
+        self.assertIn("BluetoothCacheMode.Uncached", source)
+        self.assertIn("foreach (GattDeviceService service in services.Services)", source)
+        self.assertIn("service.Dispose()", source)
+        self.assertIn("AwaitBluetoothDevice", source)
+        self.assertIn("AwaitGattServices", source)
+        self.assertIn("TaskContinuationOptions.ExecuteSynchronously", source)
+        self.assertIn('"probe_hid_service"', source)
         self.assertIn("/v1/hogp-control", source)
         self.assertIn("Windows.Devices.Radios", source)
         self.assertIn("Win32_PnPEntity", source)
@@ -113,6 +121,7 @@ class HogpControlAgentContractTests(unittest.TestCase):
 
         self.assertIn('"restart_bluetooth_adapter"', source)
         self.assertIn('"restart_paired_endpoint"', source)
+        self.assertIn('"probe_hid_service"', source)
         for forbidden in ("move(", "buttons(", "scroll(", "PairAsync", "GattSession"):
             self.assertNotIn(forbidden, source)
 

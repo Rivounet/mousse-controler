@@ -229,7 +229,7 @@ jamais une commande souris et ne constitue pas une preuve HOGP.
 
 Le plan de contrôle API est optionnel et séparé. Le backend l'active par un
 objet `hogp_control` contenant la clé dédiée, les empreintes AEP/adaptateur/
-endpoint BLE/enfant HID et deux autorisations booléennes désactivées par
+endpoint BLE/enfant HID et trois autorisations booléennes désactivées par
 défaut. La cible utilise `HogpControlAgent.exe`, construit par
 `Build-HogpControlAgent.ps1`, avec une configuration DPAPI et certificat
 épinglé distincte. `Manage-HogpControlAgent.ps1` inscrit uniquement la tâche
@@ -237,6 +237,9 @@ qualificative `MC-HOGP-NATIVE-OWNER-001` à l'ouverture de session avec
 `RunLevel=Highest` ; cette inscription exige une console déjà administrative.
 Elle constitue l'unique élévation de provisioning : les échanges et reprises
 ultérieurs ne demandent aucun consentement interactif.
+L'autorisation `allow_hid_service_probe`/`AllowHidServiceProbe` est distincte
+des redémarrages PnP. Elle ne doit être activée que pour la qualification native
+owner ; l'instance de production reste inchangée.
 
 L'enrôlement des identités se prépare en lecture seule avec
 `HogpControlAgent.exe --inspect-identities <nom-HOGP> <résultat.json>` après le
@@ -262,9 +265,15 @@ répertoire de travail protégé sont également vérifiés. `Stop` conserve
 l'installation ; `Uninstall` est la suppression administrative explicite.
 
 Le premier échange sert seulement à apprendre la génération courante du
-provider et ne commande rien. Une génération différente peut autoriser un
-redémarrage de l'endpoint pairé exact ; un adaptateur absent ou en code problème
-peut autoriser son redémarrage exact. Chaque action est unique par génération,
+provider et ne commande rien. Une génération différente peut autoriser en
+priorité une découverte non cachée et ponctuelle de l'unique service HID de
+l'AEP appairé exact. Tous les `GattDeviceService` et le `BluetoothLEDevice` sont
+libérés avant d'attendre l'apparition de l'enfant HID ; aucun `GattSession`,
+`MaintainConnection`, pairage, rapport ou client persistant n'est créé. Même en
+cas de terminaison tardive après timeout, une continuation libère les objets
+retournés. Le redémarrage PnP de l'endpoint reste un fallback séparé ; un
+adaptateur absent ou en code problème peut autoriser son redémarrage exact.
+Chaque action est unique par génération,
 expirable, temporisée, corrélée à la séquence HMAC, acquittée et revalidée par
 précondition locale puis postcondition. Si Windows a déjà restauré le nœud,
 `not_required` acquitte sans exécuter `pnputil` ni rejouer. Après un redémarrage
@@ -272,7 +281,8 @@ du runtime cible, une absence HID continue
 doit dépasser la grâce configurée avant la même reprise ciblée. Un runtime non
 élevé, une empreinte divergente, plusieurs nœuds candidats ou un statut backend
 indisponible ferment la porte sans action. Le runtime n'appelle aucune API GATT
-et le backend ne redémarre jamais le provider pour la seule absence d'abonné.
+autre que ce probe ponctuel et le backend ne redémarre jamais le provider pour
+la seule absence d'abonné.
 La génération, la séquence anti-rejeu, l'historique borné des commandes et les
 acquittements sont persistés atomiquement. Une interruption au milieu d'une
 reprise produit `outcome_unknown` et interdit un rejeu automatique. Un
@@ -281,6 +291,15 @@ identifiant et de son état par le backend. Une reprise interne du moteur fait
 tourner la génération ; un statut `advertising=False`
 est réparé comme panne provider, alors que `subscriber=False` reste un état
 externe sans recréation.
+
+La commande loopback authentifiée `hogp_control_status` expose uniquement un
+état expurgé : génération courante, observation cible sans identités, âge,
+action en attente, état du dernier acquittement et politiques actives. Elle ne
+déclenche aucune action HID. Elle remplace les diagnostics administrateur
+interactifs pendant l'exploitation qualificative. Une nouvelle installation,
+mise à jour du binaire/configuration protégés ou désinstallation reste une
+opération de frontière administrative explicite ; le démarrage à l'ouverture
+de session et les opérations courantes ne redemandent pas l'UAC.
 
 `Start-InteractiveMouseQualification.ps1` refuse de démarrer la surface sûre si
 le bail cible ne correspond pas au run, au SHA et au backend. Le pilote matériel
@@ -299,9 +318,12 @@ Références Microsoft qui fondent ce protocole :
 - [propriétés AEP et adresse physique](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/device-information-properties) ;
 - [sélecteur des périphériques BLE appairés](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.getdeviceselectorfrompairingstate) ;
 - [client GATT et corrélation par adresse](https://learn.microsoft.com/en-us/windows/uwp/devices-sensors/gatt-client) ;
+- [lecture GATT non cachée](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothcachemode) ;
+- [libération d'un service GATT](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice) ;
 - [niveau de protection du pairage](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicepairingprotectionlevel) ;
 - [notification GATT ciblée](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattlocalcharacteristic.notifyvalueasync) ;
 - [serveur GATT et clients abonnés](https://learn.microsoft.com/en-us/windows/uwp/devices-sensors/gatt-server) ;
+- [niveau d'exécution d'une tâche planifiée](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskschedulerschema-runlevel-principaltype-element) ;
 - [limite IoT Core du gestionnaire global de pairage entrant](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.deviceinformationpairing.tryregisterforallinboundpairingrequests).
 
 Sur Windows Desktop, la cible initie donc le pairage pendant une fenêtre courte

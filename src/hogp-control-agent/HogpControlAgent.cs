@@ -16,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using Windows.Devices.Bluetooth;
+using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 
@@ -36,6 +37,7 @@ namespace MousseControler.HogpControlAgent
         public string HidPnpInstanceSha256 { get; set; }
         public bool AllowAdapterRestart { get; set; }
         public bool AllowEndpointRestart { get; set; }
+        public bool AllowHidServiceProbe { get; set; }
         public string StatePath { get; set; }
     }
 
@@ -413,6 +415,26 @@ namespace MousseControler.HogpControlAgent
                     if (!WaitForPostcondition(false, token))
                         throw new InvalidOperationException("paired endpoint restart postcondition failed");
                 }
+                else if (command.action == "probe_hid_service")
+                {
+                    if (!config.AllowHidServiceProbe)
+                        throw new InvalidOperationException("HID service probe is disabled locally");
+                    Observation before = Observe();
+                    if (before.Hid != null && before.Hid.Healthy)
+                    {
+                        state = "not_required";
+                        return;
+                    }
+                    if (before.Adapter == null || !before.Adapter.Healthy ||
+                        !before.RadioPresent || before.RadioState != "On" ||
+                        !before.Paired || before.PairedEndpoint == null)
+                        throw new InvalidOperationException(
+                            "HID service probe precondition is no longer satisfied");
+                    ProbeHidServiceOnce();
+                    if (!WaitForPostcondition(false, token))
+                        throw new InvalidOperationException(
+                            "HID service probe postcondition failed");
+                }
                 else
                 {
                     throw new InvalidDataException("unsupported HOGP control action");
@@ -476,6 +498,43 @@ namespace MousseControler.HogpControlAgent
             }
         }
 
+        private void ProbeHidServiceOnce()
+        {
+            DeviceInformation[] matches = FindPairedAeps().Where(item =>
+                string.Equals(item.Name, config.HogpDeviceName, StringComparison.Ordinal) &&
+                item.Pairing.IsPaired &&
+                string.Equals(Hash(item.Id), config.TargetAepSha256,
+                    StringComparison.Ordinal)).ToArray();
+            if (matches.Length != 1)
+                throw new InvalidOperationException(
+                    "expected exactly one enrolled paired HOGP endpoint");
+            using (BluetoothLEDevice device = AwaitBluetoothDevice(
+                BluetoothLEDevice.FromIdAsync(matches[0].Id).AsTask(),
+                "paired HOGP device connection", PairedAepEnumerationTimeout))
+            {
+                if (device == null)
+                    throw new InvalidOperationException(
+                        "paired HOGP device connection returned null");
+                GattDeviceServicesResult services = AwaitGattServices(
+                    device.GetGattServicesForUuidAsync(
+                        GattServiceUuids.HumanInterfaceDevice,
+                        BluetoothCacheMode.Uncached).AsTask(),
+                    "HID service discovery", DefaultEnumerationTimeout);
+                try
+                {
+                    if (services.Status != GattCommunicationStatus.Success ||
+                        services.Services.Count != 1)
+                        throw new InvalidOperationException(
+                            "expected exactly one reachable HID service");
+                }
+                finally
+                {
+                    foreach (GattDeviceService service in services.Services)
+                        service.Dispose();
+                }
+            }
+        }
+
         internal static List<PnpNode> ReadPnpNodes()
         {
             List<PnpNode> nodes = new List<PnpNode>();
@@ -535,6 +594,45 @@ namespace MousseControler.HogpControlAgent
             if (!object.ReferenceEquals(completed, task))
                 throw new TimeoutException(operation + " timed out");
             return task.GetAwaiter().GetResult();
+        }
+
+        private static BluetoothLEDevice AwaitBluetoothDevice(
+            Task<BluetoothLEDevice> task, string operation, TimeSpan timeout)
+        {
+            try
+            {
+                return AwaitResult(task, operation, timeout);
+            }
+            catch (TimeoutException)
+            {
+                task.ContinueWith(completed => {
+                    if (completed.Status == TaskStatus.RanToCompletion &&
+                        completed.Result != null)
+                        completed.Result.Dispose();
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                throw;
+            }
+        }
+
+        private static GattDeviceServicesResult AwaitGattServices(
+            Task<GattDeviceServicesResult> task, string operation, TimeSpan timeout)
+        {
+            try
+            {
+                return AwaitResult(task, operation, timeout);
+            }
+            catch (TimeoutException)
+            {
+                task.ContinueWith(completed => {
+                    if (completed.Status != TaskStatus.RanToCompletion ||
+                        completed.Result == null) return;
+                    foreach (GattDeviceService service in completed.Result.Services)
+                        service.Dispose();
+                }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                throw;
+            }
         }
 
         private static PnpNode FindUnique(

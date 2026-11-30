@@ -23,7 +23,9 @@
   le moteur qu'après une panne réelle de son canal ;
 - le plan de contrôle optionnel `/v1/hogp-control` est servi sur le même HTTPS
   mais utilise une clé, une séquence et un runtime cible distincts. Ses actions
-  PnP sont désactivées par défaut et exigent tâche élevée et identités enrôlées ;
+  de probe HID/PnP sont désactivées par défaut et exigent tâche élevée et
+  identités enrôlées ; le probe est ponctuel, borné et libère toutes les
+  références GATT avant la preuve native ;
 - « agent cible » désigne `HogpControlAgent.exe`, le runtime déployé sur la
   cible, et non Codex ; installation et état sont protégés sous
   `Program Files`/`ProgramData`, vérifiés par empreinte et persistants ;
@@ -70,8 +72,11 @@
 Si le plan de contrôle est activé pour la qualification, construire
 `HogpControlAgent.exe`, l'inscrire sous le nom de tâche qualificatif dédié avec
 `RunLevel=Highest`, vérifier que son premier échange ne commande rien, puis
-n'autoriser qu'une action à la fois. Une installation refusée ou un runtime non
-élevé est un blocage explicite, jamais une raison de relâcher les contrôles.
+n'autoriser qu'une action à la fois. Cette installation est l'unique élévation
+de provisioning attendue : ensuite, démarrage au logon, récupération et état
+expurgé `hogp_control_status` ne nécessitent plus de validation UAC. Une
+installation refusée ou un runtime non élevé est un blocage explicite, jamais
+une raison de désactiver l'UAC ou de relâcher les contrôles.
 
 ## Reprise après incident
 

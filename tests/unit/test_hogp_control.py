@@ -49,6 +49,7 @@ class HogpControlCoordinatorTests(unittest.TestCase):
             "hid_pnp_instance_sha256": HID_PNP,
             "allow_adapter_restart": True,
             "allow_endpoint_restart": True,
+            "allow_hid_service_probe": True,
             "command_cooldown_seconds": 30,
         }
         values.update(policy_changes)
@@ -71,7 +72,7 @@ class HogpControlCoordinatorTests(unittest.TestCase):
         self.assertEqual(response["provider_generation"], GENERATION)
         self.assertIsNone(response["command"])
 
-    def test_generation_change_requests_one_endpoint_restart(self) -> None:
+    def test_generation_change_requests_one_bounded_hid_probe(self) -> None:
         coordinator = self.coordinator()
 
         first = coordinator.accept(
@@ -79,7 +80,7 @@ class HogpControlCoordinatorTests(unittest.TestCase):
             report(provider_generation="22222222-2222-4222-8222-222222222222"),
         )
         command = first["command"]
-        self.assertEqual(command["action"], "restart_paired_endpoint")
+        self.assertEqual(command["action"], "probe_hid_service")
 
         acknowledged = coordinator.accept(
             "hogp-agent",
@@ -265,7 +266,7 @@ class HogpControlCoordinatorTests(unittest.TestCase):
 
         self.assertIsNone(response["command"])
 
-    def test_persistent_missing_hid_recovers_after_target_agent_restart(self) -> None:
+    def test_persistent_missing_hid_uses_probe_after_target_agent_restart(self) -> None:
         now = [1_000_000]
         coordinator = self.coordinator(clock_ms=lambda: now[0])
 
@@ -274,7 +275,37 @@ class HogpControlCoordinatorTests(unittest.TestCase):
         second = coordinator.accept("hogp-agent", report(provider_generation=GENERATION))
 
         self.assertIsNone(first["command"])
-        self.assertEqual(second["command"]["action"], "restart_paired_endpoint")
+        self.assertEqual(second["command"]["action"], "probe_hid_service")
+
+    def test_endpoint_restart_remains_a_disabled_probe_fallback(self) -> None:
+        coordinator = self.coordinator(allow_hid_service_probe=False)
+
+        response = coordinator.accept(
+            "hogp-agent",
+            report(provider_generation="22222222-2222-4222-8222-222222222222"),
+        )
+
+        self.assertEqual(response["command"]["action"], "restart_paired_endpoint")
+
+    def test_status_is_redacted_and_reports_last_target_observation(self) -> None:
+        now = [1_000_000]
+        coordinator = self.coordinator(monotonic_ms=lambda: now[0])
+        coordinator.accept(
+            "hogp-agent",
+            report(provider_generation="22222222-2222-4222-8222-222222222222"),
+        )
+        now[0] += 250
+
+        status = coordinator.status()
+
+        self.assertTrue(status["enabled"])
+        self.assertEqual(status["outstanding_action"], "probe_hid_service")
+        self.assertFalse(
+            status["last_report"]["provider_generation_matches_current"],
+        )
+        self.assertEqual(status["last_report"]["age_ms"], 250)
+        self.assertNotIn("target_aep_sha256", json.dumps(status))
+        self.assertNotIn("command_id", json.dumps(status))
 
     def test_recovery_cooldown_uses_monotonic_time(self) -> None:
         wall = [1_000_000]

@@ -12,5 +12,6 @@
   "HidPnpInstanceSha256": "64_HEX_HID_CHILD_PNP_HASH",
   "AllowAdapterRestart": false,
   "AllowEndpointRestart": false,
+  "AllowHidServiceProbe": false,
   "StatePath": "C:\\ProgramData\\MousseControler\\Qualification\\MC-HOGP-NATIVE-OWNER-001\\agent-state.json"
 }

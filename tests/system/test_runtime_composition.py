@@ -189,6 +189,37 @@ class RuntimeCompositionSystemTests(unittest.TestCase):
 
             self.assertEqual(calls, [])
 
+    def test_invalid_hid_probe_policy_is_rejected_before_secret_unprotect(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            config_path = Path(directory) / "config.json"
+            config_path.write_text(json.dumps({
+                "agent_keys_dpapi": {"hogp-agent": "protected"},
+                "hogp_control": {
+                    "enabled": True,
+                    "target_key_id": "hogp-agent",
+                    "target_aep_sha256": "A" * 64,
+                    "adapter_instance_sha256": "B" * 64,
+                    "paired_pnp_instance_sha256": "C" * 64,
+                    "hid_pnp_instance_sha256": "D" * 64,
+                    "allow_hid_service_probe": "yes",
+                },
+            }), encoding="utf-8")
+            calls = []
+            factories = RuntimeFactories(
+                unprotect_secret=lambda value: calls.append(value) or b"secret",
+                transport=lambda *args, **kwargs: None,
+                position_server=lambda *args, **kwargs: None,
+                command_server=lambda *args, **kwargs: None,
+                event_server=lambda *args, **kwargs: None,
+            )
+
+            with self.assertRaisesRegex(
+                ValueError, "allow_hid_service_probe must be boolean",
+            ):
+                build_runtime(config_path, factories=factories)
+
+            self.assertEqual(calls, [])
+
     def test_hogp_control_secret_must_not_equal_a_telemetry_secret(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "config.json"
@@ -407,6 +438,7 @@ class RuntimeCompositionSystemTests(unittest.TestCase):
                     "adapter_instance_sha256": "B" * 64,
                     "paired_pnp_instance_sha256": "C" * 64,
                     "hid_pnp_instance_sha256": "D" * 64,
+                    "allow_hid_service_probe": True,
                 },
             }), encoding="utf-8")
 
@@ -530,6 +562,19 @@ class RuntimeCompositionSystemTests(unittest.TestCase):
                 self.assertEqual(control_response["accepted_seq"], 1)
                 self.assertIsNone(control_response["command"])
                 self.assertIsNotNone(runtime.hogp_control)
+
+                status, result = self._command(
+                    command_port,
+                    "system-hogp-control-status",
+                    "hogp_control_status",
+                    {},
+                )
+                self.assertEqual(status, 200)
+                self.assertTrue(result["status"]["enabled"])
+                self.assertTrue(result["status"]["allow_hid_service_probe"])
+                self.assertEqual(result["status"]["outstanding_action"], None)
+                self.assertTrue(result["status"]["last_report"]["paired"])
+                self.assertNotIn("target_aep_sha256", json.dumps(result))
 
                 wrong_control_signature = sign(
                     AGENT_SECRET, "POST", "/v1/hogp-control",
