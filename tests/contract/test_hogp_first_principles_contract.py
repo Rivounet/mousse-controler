@@ -20,6 +20,7 @@ EVIDENCE = (
 BACKEND_ADVERTISEMENT_EVIDENCE = EVIDENCE.with_name(
     "backend-advertisement-summary.json"
 )
+TARGET_TASK_ACL_EVIDENCE = EVIDENCE.with_name("target-task-acl-summary.json")
 TARGET_EVIDENCE = (
     ROOT
     / "qualification"
@@ -89,6 +90,9 @@ class HogpFirstPrinciplesContractTests(unittest.TestCase):
         self.assertFalse(backend["production_package"]["started"])
         self.assertEqual(backend["provider"]["subscriber_count"], 0)
         self.assertFalse(backend["provider"]["report_emitted"])
+        self.assertTrue(backend["pre_pair_recreation"]["prepared"])
+        self.assertTrue(backend["pre_pair_recreation"]["clean_stop"])
+        self.assertFalse(backend["pre_pair_recreation"]["advertising"])
         self.assertEqual(target["status"], "ADVERTISEMENT_OBSERVED")
         self.assertEqual(target["windows"][0]["exit_code"], 0)
         self.assertTrue(target["advertisement_checks"]["same_address_and_type"])
@@ -111,6 +115,22 @@ class HogpFirstPrinciplesContractTests(unittest.TestCase):
                 r"[A-Za-z]:[\\/](?:Users|Program Files|Windows|ProgramData)[\\/]",
                 serialized,
             )
+        )
+
+    def test_task_acl_diagnosis_requires_normal_scoped_elevation(self) -> None:
+        evidence = json.loads(TARGET_TASK_ACL_EVIDENCE.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["verdict"], "TASK_ACL_DIAGNOSED")
+        self.assertFalse(evidence["authorization"]["write_allowed"])
+        self.assertFalse(evidence["authorization"]["write_dac_allowed"])
+        self.assertEqual(
+            evidence["recommended_remediation"]["method"],
+            "one normal elevated Windows intervention",
+        )
+        self.assertIn("UAC bypass", evidence["prohibited"])
+        serialized = json.dumps(evidence, ensure_ascii=False)
+        self.assertNotRegex(
+            serialized,
+            r"[A-Za-z]:[\\/](?:Users|Program Files|Windows|ProgramData)[\\/]",
         )
 
 

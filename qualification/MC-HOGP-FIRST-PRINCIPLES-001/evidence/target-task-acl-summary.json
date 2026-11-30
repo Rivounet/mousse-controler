@@ -1,0 +1,57 @@
+{
+  "schema": "mousse-hogp-target-task-acl-diagnosis-v1",
+  "captured_at": "2026-11-30",
+  "target": "DESKTOP-NPIHO8K",
+  "task_scope": "qualification",
+  "task_name": "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent",
+  "state": {
+    "enabled": true,
+    "scheduler_state": "Ready",
+    "running_instances": 0,
+    "known_processes": 0,
+    "at_logon_trigger_enabled": true
+  },
+  "authorization": {
+    "owner": "Administrators",
+    "current_token": "filtered_non_elevated_administrator",
+    "current_account_access_mask": "0x00120089",
+    "read_allowed": true,
+    "stop_own_instance_allowed": true,
+    "write_allowed": false,
+    "write_dac_allowed": false,
+    "disable_result": "E_ACCESSDENIED_0x80070005"
+  },
+  "cause": "task DACL does not grant the current filtered token the write right required to change Enabled",
+  "recommended_remediation": {
+    "method": "one normal elevated Windows intervention",
+    "scope": "disable only the qualification ControlAgent task or its AtLogOn trigger",
+    "preserve_task_definition": true,
+    "verify": [
+      "Enabled is false or the AtLogOn trigger is disabled",
+      "scheduler state is Disabled or has no enabled trigger",
+      "running instance count is zero"
+    ],
+    "rollback": "re-enable the same task or trigger and start it explicitly only if immediate restoration is requested"
+  },
+  "prohibited": [
+    "UAC bypass",
+    "privileged maintenance bridge",
+    "broad task ACL change",
+    "production task modification"
+  ],
+  "sources": [
+    "https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-tsch/609994ba-d25a-476a-ad2d-5b8b0340f647",
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/user-account-control/how-it-works",
+    "https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-iregisteredtask-stop"
+  ],
+  "actions": {
+    "write": 0,
+    "disable": 0,
+    "delete": 0,
+    "register": 0,
+    "start": 0,
+    "uac": 0,
+    "bluetooth": 0
+  },
+  "verdict": "TASK_ACL_DIAGNOSED"
+}

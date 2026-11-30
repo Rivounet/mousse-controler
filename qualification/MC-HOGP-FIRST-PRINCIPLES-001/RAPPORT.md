@@ -56,7 +56,9 @@ L'arret WinRT n'a pas atteint l'etat `Stopped` dans la borne de trois secondes ;
 le processus de qualification a donc ete termine de maniere fail-closed. Aucun
 rapport HID n'avait ete emis et aucun abonne n'etait present. Cette anomalie de
 nettoyage est conservee comme finding de persistance et devra etre requalifiee
-au redemarrage du provider.
+au redemarrage du provider. Une recreation immediate, publicite arretee, a
+ensuite recree HID et Battery puis s'est arretee proprement ; la ressource radio
+n'est donc pas restee bloquee. La persistance apres bond reste a prouver.
 
 Preuve expurgee :
 [`evidence/backend-advertisement-summary.json`](evidence/backend-advertisement-summary.json).
@@ -95,5 +97,17 @@ courante mais reste activee avec un declencheur a l'ouverture de session, sa
 desactivation non elevee ayant ete refusee par Windows (`0x80070005`). Aucun
 logoff ou redemarrage cible n'est autorise tant que cette concurrence durable
 n'est pas resolue.
+
+L'audit ACL explique ce refus : la tache appartient a `Administrators` et le
+compte interactif ne possede que le masque de lecture `0x00120089`, sans droit
+d'ecriture ni `WRITE_DAC`. L'arret de sa propre instance reste permis, mais la
+modification de `Enabled` exige une intervention administrative Windows
+normale. Aucun bridge privilegie ni contournement UAC ne sera utilise. La
+correction durable demandera une intervention elevee unique pour desactiver
+cette seule tache ou son seul declencheur `AtLogOn`, puis conserver sa definition
+pour le rollback.
+
+Preuve expurgee :
+[`evidence/target-task-acl-summary.json`](evidence/target-task-acl-summary.json).
 
 La fusion et toute activation de production restent hors perimetre.

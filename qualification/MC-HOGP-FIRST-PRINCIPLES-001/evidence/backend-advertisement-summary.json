@@ -32,6 +32,15 @@
     "stop_error": "advertising_status_remained_started_within_bounded_wait",
     "fail_closed_process_exit": true
   },
+  "pre_pair_recreation": {
+    "prepared": true,
+    "advertising": false,
+    "advertisement_status": "Created",
+    "subscriber_count": 0,
+    "clean_stop": true,
+    "exit_code": 0,
+    "hid_report_emitted": false
+  },
   "target_observation": {
     "status": "ADVERTISEMENT_OBSERVED",
     "windows": 1,
