@@ -1,0 +1,27 @@
+{
+  "schema": "mousse-qualification-host-registry-v1",
+  "hosts": [
+    {
+      "canonical_id": "qualification-target",
+      "aliases": ["DESKTOP-NPIHO8K"],
+      "expected_computer_name": "DESKTOP-NPIHO8K",
+      "roles": ["hogp-qualification-target"],
+      "channels": {
+        "codex": {"id": "replace-with-codex-host-id", "status": "connected", "verified_at_utc": "replace-with-current-iso8601"},
+        "delegation": {"id": "unavailable", "status": "offline", "verified_at_utc": "replace-with-current-iso8601"},
+        "desktop_commander": {"id": "unavailable", "status": "offline", "verified_at_utc": "replace-with-current-iso8601"}
+      }
+    },
+    {
+      "canonical_id": "monordinateur",
+      "aliases": ["MonOrdinateur"],
+      "expected_computer_name": "MONORDINATEUR",
+      "roles": ["legacy-remote-host"],
+      "channels": {
+        "codex": {"id": "replace-with-codex-host-id", "status": "offline", "verified_at_utc": "replace-with-current-iso8601"},
+        "delegation": {"id": "MonOrdinateur", "status": "online", "verified_at_utc": "replace-with-current-iso8601"},
+        "desktop_commander": {"id": "replace-with-device-id", "status": "offline", "verified_at_utc": "replace-with-current-iso8601"}
+      }
+    }
+  ]
+}

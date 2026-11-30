@@ -243,8 +243,17 @@ défaut. La cible utilise `HogpControlAgent.exe`, construit par
 qualificative `MC-HOGP-NATIVE-OWNER-001` à l'ouverture de session avec
 `RunLevel=Limited` ; cette inscription et la protection des artefacts exigent
 une console déjà administrative.
-Elle constitue l'unique élévation de provisioning : les échanges et reprises
-ultérieurs ne demandent aucun consentement interactif.
+La même et dernière élévation amorce `Manage-HogpMaintenanceAgent.ps1`. Sa
+tâche `Highest` n'a aucun déclencheur automatique et son action protégée est
+fixe. Le SID interactif peut la lire et l'exécuter, jamais la modifier ou la
+supprimer. Elle n'utilise ni le service SYSTEM de Codex ni une tâche générique.
+Les mises à jour suivantes utilisent un build `/deterministic+` et une requête
+signée par la clé privée RSA protégée DPAPI sur le backend. Le helper exige la
+séquence suivante, une expiration de quinze minutes, le SHA du candidat et le
+SHA de la configuration courante, puis remplace atomiquement le seul binaire et
+rollbacke si la tâche limitée ne redémarre pas. Une requête ne peut fournir ni
+chemin, commande, script ou configuration. Les échanges, reprises et mises à
+jour applicatives ultérieurs ne demandent aucun consentement interactif.
 L'autorisation `allow_hid_service_probe`/`AllowHidServiceProbe` est distincte
 des redémarrages PnP. Le probe GATT est la seule reprise installée dans cette
 qualification. `AllowAdapterRestart` et `AllowEndpointRestart` doivent rester
@@ -313,14 +322,20 @@ tourner la génération ; un statut `advertising=False`
 est réparé comme panne provider, alors que `subscriber=False` reste un état
 externe sans recréation.
 
+Avant toute opération distante, `Resolve-QualificationHost.ps1` vérifie le rôle,
+le canal et le nom Windows observé. `DESKTOP-NPIHO8K` est la cible HOGP actuelle;
+`MonOrdinateur` est un hôte historique distinct. Le registre réel reste sous
+`runtime/` et aucun fallback implicite entre ces deux machines n'est autorisé.
+
 La commande loopback authentifiée `hogp_control_status` expose uniquement un
 état expurgé : génération courante, observation cible sans identités, âge,
 action en attente, état du dernier acquittement et politiques actives. Elle ne
 déclenche aucune action HID. Elle remplace les diagnostics administrateur
 interactifs pendant l'exploitation qualificative. Une nouvelle installation,
-mise à jour du binaire/configuration protégés ou désinstallation reste une
-opération de frontière administrative explicite ; le démarrage à l'ouverture
-de session et les opérations courantes ne redemandent pas l'UAC.
+une modification de configuration/helper/tâche ou une désinstallation reste une
+opération de frontière administrative explicite. Le binaire applicatif se met à
+jour par la maintenance signée ; le démarrage à l'ouverture de session et les
+opérations courantes ne redemandent pas l'UAC.
 Un échec de reprise ajoute seulement une catégorie fermée et expurgée
 (`precondition_failed`, `hid_service_probe_timeout`, etc.) à l'acquittement ;
 aucune exception, identité ou donnée PnP brute ne traverse ce diagnostic.

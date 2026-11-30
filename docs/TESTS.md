@@ -129,6 +129,14 @@ d'une cause d'échec appartenant à une liste fermée. Les tests unitaires refus
 toute cause libre ou associée à un acquittement autre que `failed`.
 Le profil `build` compile ce runtime séparément ; aucun test logiciel ne lance
 de commande PnP ou Bluetooth réelle.
+`tests/contract/test_hogp_maintenance_contract.py` impose une frontière de
+maintenance séparée : tâche `Highest` sans déclencheur, action fixe et protégée,
+DACL utilisateur lecture/exécution sans mutation, requête RSA sans chemin ni
+commande, expiration, anti-rejeu monotone, liaison au hash de configuration,
+remplacement atomique et rollback. Il vérifie aussi que le build du runtime est
+déterministe et que les alias `DESKTOP-NPIHO8K`/`MonOrdinateur` ne peuvent ni
+échanger leurs rôles, ni masquer une identité Windows différente, ni utiliser
+un canal déclaré hors ligne.
 Le contrat exige aussi l'inspection d'identités sans identifiant brut, l'état
 atomique anti-rejeu, le verrou mono-instance, l'installation du binaire et de
 la configuration sous répertoires protégés, les empreintes attendues et l'état

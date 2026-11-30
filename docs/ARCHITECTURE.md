@@ -65,6 +65,12 @@ Le backend et la cible restent deux hôtes distincts. L'agent de position
 s'exécute séparément dans la session interactive de la cible. Les anciens
 canaux de maintenance de `MonOrdinateur` sont des preuves historiques et ne
 qualifient pas `DESKTOP-NPIHO8K`.
+Les deux libellés ne sont jamais traités comme des synonymes :
+`Resolve-QualificationHost.ps1` résout un registre local explicite, vérifie le
+rôle attendu, le canal sélectionné et le nom Windows observé, et refuse un alias
+dupliqué, un canal hors ligne ou une identité différente. Les identifiants de
+canaux réels restent sous `runtime/`, hors Git ; le dépôt ne contient qu'un
+exemple sans identifiant opérationnel.
 
 ## Contrats et limites
 
@@ -114,9 +120,19 @@ qualifient pas `DESKTOP-NPIHO8K`.
   Les redémarrages PnP exigent une frontière privilégiée distincte qui n'est
   pas installée dans cette qualification ; leurs politiques restent donc
   désactivées et le gestionnaire refuse une configuration qui les activerait.
-  Après le provisioning administratif initial, observations, probe, reprise et
+  Une tâche de maintenance distincte peut être amorcée une seule fois en
+  administration. Son action est fixe, sans déclencheur automatique, protégée
+  contre la modification par l'utilisateur et exécutable à la demande. Elle ne
+  reçoit aucun chemin ni commande dynamique : elle lit seulement
+  `request.json` et `HogpControlAgent.exe.candidate` dans une inbox fixe, exige
+  une signature RSA du backend, la séquence protégée suivante, une expiration
+  de quinze minutes, le SHA du candidat et le SHA de la configuration déjà
+  installée. Elle remplace atomiquement le seul binaire de contrôle, vérifie le
+  redémarrage de la tâche limitée et restaure binaire/manifeste en cas d'échec.
+  Elle ne peut modifier ni configuration, tâche, helper, Bluetooth, PnP ou HID.
+  Après cet amorçage, mises à jour applicatives, observations, probe, reprise et
   diagnostic courant ne demandent plus d'UAC. L'UAC n'est ni désactivé ni
-  contourné.
+  contourné et le service système Codex n'est jamais détourné comme updater.
 - **LAN** : HTTPS sur réseau privé, certificat épinglé, HMAC-SHA-256, anti-rejeu,
   séquence, horodatage, secrets protégés, aucun port entrant sur la cible.
   Toute identité de clé déclarée pour le plan de contrôle reste réservée à

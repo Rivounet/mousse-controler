@@ -15,7 +15,7 @@ $tools = Resolve-MousseBuildTools -RequireWindowsSdk
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $executable = Join-Path $output 'HogpControlAgent.exe'
-& $tools.Compiler /nologo /target:exe /optimize+ /platform:x64 /warn:4 /warnaserror+ `
+& $tools.Compiler /nologo /target:exe /optimize+ /platform:x64 /deterministic+ /warn:4 /warnaserror+ `
     /win32manifest:$manifest /out:$executable `
     /reference:System.dll /reference:System.Core.dll /reference:System.Management.dll `
     /reference:System.Security.dll /reference:System.Web.Extensions.dll `
@@ -36,7 +36,7 @@ if ($QualificationManifestPath) {
         target_framework = '.NET Framework 4.x (v4.0.30319 reference assemblies)'
         compiler_version = $tools.CompilerVersion
         windows_sdk_version = $tools.WindowsSdkVersion
-        options = @('/target:exe', '/optimize+', '/platform:x64', '/warn:4', '/warnaserror+')
+        options = @('/target:exe', '/optimize+', '/platform:x64', '/deterministic+', '/warn:4', '/warnaserror+')
         artifact = [PSCustomObject]@{
             path = $executable
             size = (Get-Item -LiteralPath $executable).Length

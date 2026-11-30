@@ -10,6 +10,9 @@
   `main` courant.
 - Les qualifications historiques réalisées avec `MonOrdinateur` ne qualifient
   pas `DESKTOP-NPIHO8K`.
+- Les deux noms sont des identités distinctes. Résoudre l'alias, le rôle, le
+  canal et le nom Windows avec `Resolve-QualificationHost.ps1`; ne jamais
+  réutiliser automatiquement un canal `MonOrdinateur` pour la cible HOGP.
 - La production `mini-pc-backend` est préservée. Le chantier like-prod utilise
   une instance HOGP, une configuration et des tâches de qualification distinctes.
 
@@ -47,6 +50,11 @@
   dans le répertoire administrateur de l'agent. Son acquisition et ses
   renouvellements ne demandent donc pas d'UAC ; le fichier de verrou est
   éphémère et supprimé après chaque opération.
+- après un unique amorçage administratif, la tâche de maintenance protégée
+  n'accepte que le binaire de contrôle lié à une requête RSA signée, séquencée,
+  expirante et liée au hash de configuration courant. Elle ne modifie ni la
+  configuration, ni les tâches, ni PnP/HID et permet les mises à jour suivantes
+  sans UAC.
 
 ## Porte de qualification like-prod
 
@@ -81,9 +89,11 @@
 Si le plan de contrôle est activé pour la qualification, construire
 `HogpControlAgent.exe`, l'inscrire sous le nom de tâche qualificatif dédié avec
 `RunLevel=Limited`, vérifier que son premier échange ne commande rien, puis
-n'autoriser qu'une action à la fois. Cette installation est l'unique élévation
-de provisioning attendue : ensuite, démarrage au logon, récupération et état
-expurgé `hogp_control_status` ne nécessitent plus de validation UAC. Une
+n'autoriser qu'une action à la fois. Cette installation et l'amorçage de
+`Manage-HogpMaintenanceAgent.ps1` doivent être réalisés dans le même et dernier
+wrapper élevé : ensuite, démarrage au logon, mise à jour signée du binaire,
+récupération et état expurgé `hogp_control_status` ne nécessitent plus de
+validation UAC. Une
 installation refusée, un runtime qui n'est pas `Limited` ou une politique PnP
 activée sans helper distinct est un blocage explicite, jamais une raison de
 désactiver l'UAC ou de relâcher les contrôles.

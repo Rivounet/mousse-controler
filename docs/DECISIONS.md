@@ -559,3 +559,45 @@ probe, les statuts, les démarrages, les baux et la récupération courante ne
 demandent aucune UAC. D-082 et D-083 restent valides pour le caractère ponctuel
 du probe, les identités, les bornes et l'observabilité, mais leur affirmation
 d'une tâche applicative persistante `Highest` est remplacée par cette décision.
+
+## D-085 — Maintenance HOGP signée sans UAC récurrente (30 novembre 2026)
+
+**Constat :** séparer correctement le probe GATT en tâche limitée a supprimé
+l'élévation du runtime, mais le remplacement de chaque candidat sous
+`Program Files` exigeait encore un nouveau `RunAs`. L'audit réel de
+`DESKTOP-NPIHO8K` n'a trouvé aucun canal administratif réutilisable : la tâche
+HOGP est limitée et le service SYSTEM de Codex n'offre aucune action de
+maintenance bornée. Le détourner ou désactiver UAC créerait une frontière
+générique inacceptable.
+
+**Décision :** le dernier provisioning administratif installe aussi une tâche
+de maintenance distincte, élevée, sans déclencheur et à action fixe. Le SID
+interactif peut seulement la lire et l'exécuter. Le helper protégé n'accepte
+qu'un couple de fichiers aux noms fixes. La requête est signée RSA par une clé
+privée DPAPI conservée sur `mini-pc-backend`, expire sous quinze minutes, porte
+la séquence protégée exactement suivante et lie le SHA du binaire, le SHA de la
+configuration déjà installée et le SHA Git. Aucun argument, chemin, script,
+configuration ou commande arbitraire ne traverse la frontière.
+
+Le helper arrête uniquement la tâche de contrôle limitée, remplace
+atomiquement son binaire et son manifeste, redémarre et exige une instance. Tout
+échec restaure l'ancien binaire/manifeste. Il ne gère ni PnP, ni Bluetooth, ni
+HID, ni pairage, ni modification de tâche. La clé privée ne quitte jamais le
+backend. Le build devient déterministe afin qu'un hash qualifié soit identique
+sur les deux machines. Après l'amorçage unique, les mises à jour applicatives
+ordinaires n'affichent plus d'UAC.
+
+## D-086 — Résolution explicite des deux hôtes distants (30 novembre 2026)
+
+**Constat :** le canal de délégation `MonOrdinateur` a abouti à
+`MONORDINATEUR`, alors que la qualification courante cible
+`DESKTOP-NPIHO8K`. Les hôtes Codex, Desktop Commander et délégation ne partagent
+pas automatiquement le même inventaire ni le même état en ligne.
+
+**Décision :** les deux alias désignent deux machines distinctes. Un registre
+opérationnel hors Git associe chaque alias à un identifiant canonique, un nom
+Windows attendu, des rôles et des canaux identifiés avec leur état.
+`Resolve-QualificationHost.ps1` refuse les alias ambigus, la confusion de rôle,
+un nom Windows observé différent et un canal hors ligne. Aucun fallback implicite
+entre les deux machines n'est autorisé. Le dépôt conserve seulement un exemple
+expurgé du registre.

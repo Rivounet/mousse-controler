@@ -104,6 +104,7 @@ class HogpControlAgentContractTests(unittest.TestCase):
         self.assertIn("Resolve-MousseBuildTools -RequireWindowsSdk", source)
         self.assertIn("HogpControlAgent.exe", source)
         self.assertIn("System.Management.dll", source)
+        self.assertIn("/deterministic+", source)
         self.assertNotIn("PositionAgent.exe", source)
 
     def test_deployed_control_agent_is_a_distinct_limited_probe_task(self) -> None:
