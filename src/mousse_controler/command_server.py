@@ -80,6 +80,10 @@ class CommandGateway:
         return {"accepted": True, "command": "transport_status",
                 "status": self._application.transport_status()}
 
+    def _command_hogp_control_status(self, payload: dict[str, Any], arguments: dict[str, Any]) -> dict[str, Any]:
+        return {"accepted": True, "command": "hogp_control_status",
+                "status": self._application.hogp_control_status()}
+
     def _command_position_status(self, payload: dict[str, Any], arguments: dict[str, Any]) -> dict[str, Any]:
         return {"accepted": True, "command": "position_status",
                 "position": self._application.position_status()}

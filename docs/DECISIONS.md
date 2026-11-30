@@ -51,7 +51,7 @@ Les décisions ne sont pas des preuves de faisabilité. Pour chaque choix struct
 
 | D-028 | 2026-11-19 | Validé ; complète D-024 et amende D-004 | Retour de position réelle depuis MonOrdinateur via LAN privé sécurisé, distinct du Bluetooth HID | Agent Windows visible limité à GetCursorPos, topologie, session et transmission HTTPS authentifiée ; aucune exécution de commandes souris ; D-024 reste la décision de localisation de Codex |
 
-| D-029 | 2026-11-19 | Validé | Priorité au Bluetooth LE HID natif entre mini-pc-backend et MonOrdinateur ; récepteur USB Logitech Nano 046D:C534 exclu du transport | Les pilotes HID natifs Windows reçoivent les commandes ; pont HID matériel seulement en repli après arbitrage ; aucune usurpation Logitech ni garantie d'indétectabilité |
+| D-029 | 2026-11-19 | Historique, remplacé par D-078 | Priorité au Bluetooth LE HID natif entre mini-pc-backend et MonOrdinateur ; récepteur USB Logitech Nano 046D:C534 exclu du transport | D-078 interdit désormais tout matériel ou transport de repli ; aucune usurpation Logitech ni garantie d'indétectabilité |
 | D-030 | 2026-11-19 | Validé | MC-HID-EXEC-001 confié à Codex exécuté sur mini-pc-backend, avec intervention autorisée sur MonOrdinateur via accès distant authentifié à établir/qualifier | Développement et qualification des deux côtés coordonnés dans un mandat unique ; pas de deuxième mandat cible indépendant, ni fusion automatique |
 | D-031 | 2026-11-19 | Validé | Contrôle par séquences de zones A→B→C : rectangle, cercle ou polygone ; sélection aléatoire d'un point interne par zone | Position réelle confirmée par agent LAN et correction HID ; graine de test reproductible ; validation géométrique et multi-écrans |
 | D-032 | 2026-11-19 | Validé | Trajectoires courbes, vitesse variable avec accélération/décélération et micro-variations bornées seulement pendant les déplacements | Moteur de trajectoires indépendant du transport HID ; comportement paramétrable et interruptible, sans objectif de dissimulation d'automatisation |
@@ -346,3 +346,282 @@ Windows prévue pour attendre indéfiniment et reprendre dès disponibilité.
 **Conséquence :** le cycle radio ne déclenche ni nouvel appairage ni boucle de
 découverte GATT. Les transitions `Closed` puis `Active` sont journalisées et la
 reprise `Active` constitue la preuve de reconnexion de la même session maintenue.
+
+## D-078 — Propriété HOGP exclusive du pilote cible Windows (28 novembre 2026)
+
+**Décision propriétaire :** conserver exclusivement le transport Bluetooth sur
+les radios Windows existantes, sans matériel supplémentaire et sans changement
+de transport. SSH reste un moyen de maintenance de dernier recours et ne porte
+jamais les commandes souris. Après l'enrôlement chiffré, le pilote HID natif
+Windows est l'unique Report Host : `PositionAgent` redevient strictement un agent
+de télémétrie/capture et son mode `--hogp-reconnect` est supprimé.
+
+**Motif :** le moniteur applicatif ouvrait un second client GATT sur le service
+HID déjà possédé par Windows. Les essais sur `DESKTOP-NPIHO8K` ont montré qu'une
+session `MaintainConnection=true` restait `Closed` après cycle radio et qu'un
+probe distinct reproduisait ce défaut ; cette couche ne rétablissait donc pas la
+connexion et pouvait concurrencer le pilote HID. Les bibliothèques GATT tierces
+resteraient des enveloppes de la même pile Windows.
+
+**Conséquence :** D-074 à D-077 restent les traces historiques des hypothèses et
+essais, mais leurs prescriptions de moniteur persistant sont remplacées par la
+présente décision. `PairingTool Connect` demeure un diagnostic ponctuel fondé
+sur l'identité AEP durable et doit libérer toutes ses références avant un essai
+fonctionnel. La porte like-prod exige la reconnexion native après redémarrage du
+provider, cycle radio, redémarrage cible et mise à jour à identité/descripteur
+inchangés, sans nouveau consentement. L'instance HOGP de production reste hors
+qualification.
+
+## D-079 — Provider stable et plan de contrôle API séparé (28 novembre 2026)
+
+**Constat matériel :** au SHA `d179e93bb05a502846eba1e9679d5662a9000b5f`,
+le pilote HID de `DESKTOP-NPIHO8K` s'est abonné automatiquement tant que le
+provider GATT qualificatif conservait sa durée de vie. Après recréation du
+provider, aucun abonnement n'est revenu pendant plus de 180 secondes, après
+cycle de chaque radio ni après redémarrage de la cible. L'annonce conservait
+pourtant le même nom, le service HID, le type connectable, l'adresse hachée et
+l'AEP appairé chiffré. Le nœud HID restait absent. Un cycle radio cible a en
+outre placé l'adaptateur Qualcomm Atheros en code 43 jusqu'au redémarrage.
+
+**Décision backend :** l'absence d'abonné est un état externe
+`awaiting_subscriber`, jamais une panne du moteur. La supervision ne recrée le
+provider que si son canal de commande est réellement défaillant, avec délai de
+reprise borné. Le provider doit rester stable pendant les mises à jour du code
+qui n'affectent pas son contrat ; une évolution ultérieure de son hébergement
+devra préserver cette propriété.
+
+**Décision cible :** un runtime déployé distinct, `HogpControlAgent`, peut
+utiliser l'API HTTPS sortante comme plan de contrôle. Il remonte radio, PnP,
+pairage et présence HID puis exécute seulement une commande PnP explicitement
+autorisée, liée à la génération du provider et à quatre empreintes enrôlées. Il
+ne contient ni client GATT, ni pairage, ni API d'entrée ou d'injection. Les
+redémarrages PnP exigent une tâche `Highest` installée une fois en contexte
+administrateur ; sans preuve d'élévation, le backend n'émet aucune commande.
+Le terme « agent cible » désigne ce runtime déployé, pas l'agent Codex distant.
+Son binaire, sa configuration et son état sont placés sous ACL protégées ; un
+manifeste vérifie leurs empreintes et la définition de tâche avant démarrage.
+La génération provider, la séquence, les identifiants déjà traités et tout
+acquittement en attente persistent atomiquement. Une interruption pendant une
+opération est publiée `outcome_unknown` et n'est jamais rejouée implicitement.
+Toute recréation réelle du provider fait tourner sa génération ; un provider
+vivant mais sans publicité est une panne distincte de l'absence d'abonné.
+
+**Conséquence :** Bluetooth HOGP reste l'unique plan de données souris. L'API
+ne transporte aucune action HID et ne remplace pas le pilote Windows ; elle
+coordonne et atteste les opérations Windows bornées. SSH reste un secours de
+maintenance. Les deux actions PnP sont désactivées par défaut et leur promotion
+hors qualification exige une preuve matérielle favorable et une décision de
+déploiement distincte.
+
+## D-080 — Observation AEP bornée aux périphériques BLE appairés (28 novembre 2026)
+
+**Constat :** sur `DESKTOP-NPIHO8K`, l'énumération de tous les Association
+Endpoints BLE dépassait le délai de dix secondes du runtime, alors que la
+requête Windows restreinte aux périphériques BLE appairés terminait en quelques
+secondes et retrouvait exactement l'AEP chiffré attendu.
+
+**Décision :** `HogpControlAgent` produit son filtre AQS avec
+`BluetoothLEDevice.GetDeviceSelectorFromPairingState(true)` et limite cette
+énumération à trente secondes. Cet appel statique ne crée aucun
+`BluetoothLEDevice` et ne prend donc pas possession du transport : les appels
+`FromIdAsync`, les sessions GATT, la découverte de services, le pairage et les
+API d'entrée restent interdits.
+
+**Conséquence :** l'inspection et le runtime périodique suivent exactement le
+même chemin d'observation, limité aux paires persistantes. Un dépassement du
+délai reste un état dégradé sans action PnP ; seule une observation complète et
+corrélée aux quatre empreintes peut rendre une reprise admissible.
+
+## D-081 — Fermeture intégrale du plan de contrôle (28 novembre 2026)
+
+**Décision :** l'identité de clé du plan de contrôle reste réservée même quand
+ce plan est désactivé. Un statut transport doit exposer des booléens valides
+pour `advertising` et l'abonnement autorisé ; un objet vide, incomplet ou
+invalide n'autorise aucune reprise cible. Un provider qui n'annonce plus doit
+d'abord être réparé côté backend. Une commande en attente est suspendue, sans
+être perdue ni redélivrée, jusqu'au retour de cet état sain. Enfin, la rotation
+de génération traverse les
+mêmes sections critiques que l'arrêt du processus et l'intention d'arrêt du
+contrôleur. La génération est aussi échantillonnée avant chaque lecture du
+statut transport ; si elle change avant la décision, ce statut est périmé et le
+plan de reprise reste fermé jusqu'au rapport suivant.
+
+**Motif :** la simple présence d'un objet de statut ne prouve ni la santé du
+provider ni l'absence d'abonné. De même, un contrôle d'arrêt suivi d'une action
+non atomique laissait une fenêtre où une génération pouvait tourner pendant
+l'arrêt. Ces ambiguïtés mélangeaient authentification, santé provider et état
+de cycle de vie.
+
+**Conséquence :** une clé de contrôle ne peut jamais signer une télémétrie, une
+panne provider ne déclenche jamais une action PnP cible et aucune reprise
+fictive n'est publiée pendant l'arrêt. Les acquittements persistés restent liés
+à une commande connue et ne sont retirés qu'après écho exact du backend. Cet
+écho confirme la réception d'un état cible authentifié, même après rotation ou
+redémarrage backend ; il ne valide ni ne supprime une autre commande courante.
+
+## D-082 — Amorçage HID ponctuel et frontière privilégiée persistante (30 novembre 2026)
+
+**Constat matériel :** pendant le run
+`80d22648-27e6-4165-a527-191074a6dc58`, un redémarrage PnP de l'endpoint pairé
+a été acquitté sans faire réapparaître l'enfant HID. En revanche,
+`PairingTool Connect` a ouvert l'unique AEP chiffré attendu, obtenu avec succès
+l'unique service HID puis libéré le processus ; l'enfant HID natif est apparu
+ensuite et Windows s'est abonné seul. Après recréation du provider, la même
+absence s'est reproduite. Le défaut est donc une découverte de service native
+non amorcée, pas un besoin de second Report Host persistant.
+
+**Décision :** en qualification seulement, `HogpControlAgent` peut exécuter
+`probe_hid_service`. La commande exige l'AEP exact, appairé et unique, les
+quatre identités enrôlées, un adaptateur sain, une radio active, l'élévation et
+les politiques locale/backend. Elle ouvre le device par `FromIdAsync`, exige
+exactement un service HID en lecture `Uncached`, libère chaque service et le
+device, puis attend l'enfant HID comme postcondition. Elle n'ouvre aucun
+`GattSession`, ne maintient aucune connexion, ne paire rien et ne lit, n'écrit
+ou n'injecte aucun rapport. Toute ressource produite tardivement après timeout
+est aussi libérée.
+Cette décision amende donc l'interdiction absolue de client GATT de D-079 et
+D-080, uniquement pour ce probe fini ; leurs interdictions de possession
+persistante, de pairage et de transport souris restent inchangées.
+
+**Frontière de privilège :** la tâche dédiée `RunLevel=Highest`, installée une
+fois avec le binaire et la configuration protégés par empreinte/ACL, est
+l'unique frontière élevée des opérations courantes. Après ce provisioning, le
+démarrage au logon, les rapports, les récupérations et le diagnostic expurgé
+`hogp_control_status` passent par le runtime/API sans nouvelle invite UAC.
+L'UAC reste activé ; installer ou remplacer les artefacts protégés et
+désinstaller demeurent des opérations administratives explicites.
+
+**Conséquence :** `allow_hid_service_probe` et `AllowHidServiceProbe` restent
+`false` par défaut et distincts des deux redémarrages PnP. Pour la nouvelle
+qualification, le probe est activé et le redémarrage d'endpoint inefficace est
+désactivé. La production `mini-pc-backend` n'est ni utilisée ni modifiée. La
+correction reste `MATÉRIEL_NON_REQUALIFIÉE` tant que le même SHA n'a pas prouvé
+recréation provider, cycle radio, redémarrage cible, abonné autorisé unique et
+actions bornées sur la surface sûre.
+
+## D-083 — Budget GATT matériel et exploitation courante sans UAC (30 novembre 2026)
+
+**Constat matériel :** le probe élevé appliquait dix secondes à la découverte
+HID et acquittait seulement `failed`. Le même Connect ponctuel, lancé non élevé
+sur l'AEP exact, a réussi et fait réapparaître l'enfant HID avec une borne
+observée de 31,612 secondes jusqu'à l'écriture du résultat. Windows s'est alors
+abonné seul et le backend a observé exactement un abonné autorisé. Cette mesure
+n'isole ni la durée de chaque sous-opération ni le niveau d'intégrité comme
+cause ; elle démontre en revanche que la borne globale observée ne permettait
+pas de justifier un budget de découverte de dix secondes.
+
+**Décision :** l'ouverture du `BluetoothLEDevice` et la découverte HID
+`Uncached` partagent désormais un budget total de 120 secondes. Le probe reste
+ponctuel, sans `GattSession`, et conserve la libération tardive des objets. Un
+échec est acquitté avec une catégorie fermée expurgée ; le texte d'exception ne
+traverse jamais l'API. Le bail cible appartient au profil interactif et réside
+sous `LOCALAPPDATA`. Son fichier de verrou est supprimé en fin d'opération afin
+qu'un provisioning élevé ne rende pas les renouvellements courants dépendants
+de l'UAC.
+
+La requalification au même SHA doit confirmer la cause grâce au nouvel
+acquittement expurgé ; ce changement n'est pas présenté seul comme une preuve
+matérielle de correction.
+
+**Frontière :** la dernière installation ou mise à jour des artefacts protégés
+reste une opération administrative explicite. Après elle, la tâche élevée déjà
+enregistrée assure démarrage et récupération, tandis que le bail, les statuts et
+les commandes d'exploitation sont gérés sans élévation. L'UAC n'est ni désactivé
+ni contourné et aucun droit général n'est accordé au compte utilisateur.
+
+## D-084 — Séparer le probe GATT de la frontière PnP (30 novembre 2026)
+
+**Contre-preuve matérielle :** au SHA `03aed587…`, le budget global de 120
+secondes n'a pas expiré. La tâche élevée a acquitté immédiatement
+`hid_service_probe_failed`, alors que le même AEP avait été ouvert avec succès
+par le Connect ponctuel non élevé et que Windows s'était ensuite abonné. Le
+problème n'était donc pas le seul délai. Conserver le client GATT dans le
+runtime `Highest` contredisait le contexte matériel qui fonctionne.
+
+**Décision :** `HogpControlAgent` devient une tâche interactive
+`RunLevel=Limited`. Le backend peut lui adresser `probe_hid_service` sans exiger
+`elevated=true`; les commandes de redémarrage adaptateur/endpoint conservent
+cette exigence. L'installateur de qualification refuse désormais toute
+configuration activant ces reprises PnP tant qu'un helper privilégié séparé,
+plus étroit et explicitement qualifié n'existe pas. Pour le chantier courant,
+les deux politiques PnP restent `false`.
+
+Le binaire et la configuration demeurent protégés sous `Program Files` et
+`ProgramData`. Le SID de la tâche obtient seulement la lecture de la
+configuration DPAPI. L'état mutable anti-rejeu est déplacé sous `LOCALAPPDATA`,
+dans un répertoire non hérité possédé par ce SID et modifiable uniquement par
+lui, `SYSTEM` et Administrators. Le manifeste v2 lie le SID, le niveau limité,
+les empreintes et ce chemin d'état.
+
+**Conséquence :** une dernière installation administrative reste nécessaire
+pour changer la définition de tâche et les ACL. Après ce provisioning, le
+probe, les statuts, les démarrages, les baux et la récupération courante ne
+demandent aucune UAC. D-082 et D-083 restent valides pour le caractère ponctuel
+du probe, les identités, les bornes et l'observabilité, mais leur affirmation
+d'une tâche applicative persistante `Highest` est remplacée par cette décision.
+
+## D-085 — Maintenance HOGP signée sans UAC récurrente (30 novembre 2026)
+
+**Constat :** séparer correctement le probe GATT en tâche limitée a supprimé
+l'élévation du runtime, mais le remplacement de chaque candidat sous
+`Program Files` exigeait encore un nouveau `RunAs`. L'audit réel de
+`DESKTOP-NPIHO8K` n'a trouvé aucun canal administratif réutilisable : la tâche
+HOGP est limitée et le service SYSTEM de Codex n'offre aucune action de
+maintenance bornée. Le détourner ou désactiver UAC créerait une frontière
+générique inacceptable.
+
+**Décision :** le dernier provisioning administratif installe aussi une tâche
+de maintenance distincte, élevée, sans déclencheur et à action fixe. Le SID
+interactif peut seulement la lire et l'exécuter. Le helper protégé n'accepte
+qu'un couple de fichiers aux noms fixes. La requête est signée RSA par une clé
+privée DPAPI conservée sur `mini-pc-backend`, expire sous quinze minutes, porte
+la séquence protégée exactement suivante et lie le SHA du binaire, le SHA de la
+configuration déjà installée et le SHA Git. Aucun argument, chemin, script,
+configuration ou commande arbitraire ne traverse la frontière.
+
+Le helper arrête uniquement la tâche de contrôle limitée, remplace
+atomiquement son binaire et son manifeste, redémarre et exige une instance. Tout
+échec restaure l'ancien binaire/manifeste. Il ne gère ni PnP, ni Bluetooth, ni
+HID, ni pairage, ni modification de tâche. La clé privée ne quitte jamais le
+backend. Le build est déterministe dans une chaîne d'outils donnée et le même
+artefact qualifié est transféré à la cible. Après l'amorçage unique, les mises
+à jour applicatives ordinaires n'affichent plus d'UAC.
+
+## D-086 — Résolution explicite des deux hôtes distants (30 novembre 2026)
+
+**Constat :** le canal de délégation `MonOrdinateur` a abouti à
+`MONORDINATEUR`, alors que la qualification courante cible
+`DESKTOP-NPIHO8K`. Les hôtes Codex, Desktop Commander et délégation ne partagent
+pas automatiquement le même inventaire ni le même état en ligne.
+
+**Décision :** les deux alias désignent deux machines distinctes. Un registre
+opérationnel hors Git associe chaque alias à un identifiant canonique, un nom
+Windows attendu, des rôles et des canaux identifiés avec leur état.
+`Resolve-QualificationHost.ps1` refuse les alias ambigus, la confusion de rôle,
+un nom Windows observé différent et un canal hors ligne. Aucun fallback implicite
+entre les deux machines n'est autorisé. Le dépôt conserve seulement un exemple
+expurgé du registre. La comparaison normalise la casse, les espaces périphériques
+et les variantes Unicode usuelles du tiret : le libellé humain
+`desktop‑npiho8k` résout donc l'identité canonique de `DESKTOP-NPIHO8K`, sans
+jamais pouvoir résoudre `MonOrdinateur`. Les identifiants canoniques, les noms
+Windows et les identifiants de canaux actifs sont uniques.
+
+## D-087 — Artefact HOGP qualifié par une autorité de build unique (30 novembre 2026)
+
+**Constat :** `/deterministic+` rend deux compilations reproductibles avec les
+mêmes entrées et le même compilateur ; il ne normalise pas deux chaînes
+d'outils différentes. Le backend utilise Roslyn 4.14 et des références .NET
+4.8 plus récentes, tandis que `DESKTOP-NPIHO8K` dispose de Roslyn 4.8 et de
+références distinctes. Chaque hôte reproduit son propre résultat, mais leurs
+binaires diffèrent.
+
+**Décision :** `mini-pc-backend` est l'unique autorité de build et de
+qualification. Le manifeste porte désormais les empreintes du source, du
+manifest Windows, du compilateur et de toutes les références. La cible ne
+recompile pas le candidat à installer : elle télécharge exactement l'artefact
+lié au `full-local` PASS. `serve_hogp_candidate.py`, séparé du produit, expose
+un seul fichier déjà chargé et vérifié en mémoire, sur une IPv4 explicite,
+avec un jeton Bearer à 256 bits, une durée maximale de quinze minutes et un
+seul GET réussi avant arrêt. La cible recalcule le SHA-256 ; le helper élevé
+vérifie ensuite la requête RSA, ce même SHA et la séquence protégée. Le canal
+de transfert n'est donc ni une autorité de confiance ni un canal administratif.

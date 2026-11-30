@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 
-CONTRACT_VERSION = "1.0.0"
+CONTRACT_VERSION = "1.1.0"
 API_PATH = "/v1/command"
 
 
@@ -147,6 +147,17 @@ _add(_command(
     "_command_transport_status",
     example_response={"accepted": True, "command": "transport_status", "status": {}},
     errors=["transport status is unavailable"],
+))
+_add(_command(
+    "hogp_control_status",
+    "Retourne l'état expurgé du plan de contrôle HOGP cible.",
+    "bluetooth", "_command_hogp_control_status",
+    example_response={
+        "accepted": True, "command": "hogp_control_status", "status": {},
+    },
+    errors=["HOGP control plane is unavailable", "HOGP control status is unavailable"],
+    dynamic_constraints=["Le plan de contrôle HOGP doit être activé."],
+    requirement="hogp_control",
 ))
 _add(_command(
     "position_status", "Retourne la dernière position distante utilisable.", "position",

@@ -206,21 +206,149 @@ des tâches `MC-HID-EXEC-001`. Avant toute action matérielle, acquérir sur cha
 machine un bail via `scripts/qualification/Manage-QualificationLease.ps1` avec
 le même `run_id` et le même SHA. Les rôles `backend` et `target`, machines et
 `peer_host` doivent se correspondre exactement.
+Le bail cible est acquis et renouvelé par l'utilisateur interactif non élevé
+dans `%LOCALAPPDATA%\MousseControler\Qualification`; il ne doit pas être créé
+sous `ProgramData` par la console administrative de provisioning. Le verrou
+`*.lock` est un rendez-vous éphémère supprimé après chaque appel, afin qu'une
+acquisition élevée accidentelle ne laisse pas un fichier administrateur
+bloquant les opérations courantes. Le jeton propriétaire reste protégé DPAPI
+et hors Git.
 
-Le pairage et la reconnexion refusent le nom seul, mais n'emploient pas la même
-identité. Une opération atomique de pairage observe une unique annonce au nom
-exact, `ConnectableUndirected` et HID `0x1812`, résout immédiatement cette même
+Le pairage et le diagnostic ponctuel refusent le nom seul, mais n'emploient pas
+la même identité. Une opération atomique de pairage observe une unique annonce
+au nom exact, `ConnectableUndirected` et HID `0x1812`, résout immédiatement cette même
 adresse avec `FromBluetoothAddressAsync`, puis appelle le `PairAsync(Encryption)`
 standard. L'empreinte radio n'est qu'un diagnostic de cette opération : elle ne
 doit jamais être réutilisée par une seconde commande, car l'adresse privée BLE
 peut tourner. Après preuve du chiffrement, le résultat publie le hachage de
-l'identifiant AEP de la paire persistante ; `Connect` et le moniteur de
-reconnexion exigent uniquement cette identité durable. Ni l'adresse ni
-l'identifiant AEP bruts ne sont publiés. `IsConnectable` AEP reste diagnostique :
-les portes effectives sont la publicité brute, `IsPresent`, `CanPair`, le
-pairage chiffré et le service HID. L'agent de télémétrie ne gère plus la
-reconnexion HOGP. Le moteur backend exige de son côté exactement un abonné actif
-dont l'identité hachée est autorisée et emploie l'overload de notification ciblé.
+l'identifiant AEP de la paire persistante ; la commande bornée `Connect` exige
+cette identité durable, vérifie l'unique service HID puis libère ses références.
+Ni l'adresse ni l'identifiant AEP bruts ne sont publiés. `IsConnectable` AEP
+reste diagnostique :
+les portes effectives sont la publicité brute, le pairage chiffré et le service
+HID. Pendant la qualification fonctionnelle, aucune application cible ne garde
+de session GATT : le pilote HID Windows possède seul la connexion et la
+reconnexion. L'agent de télémétrie ne contient aucun code Bluetooth. Le moteur
+backend exige de son côté exactement un abonné actif dont l'identité hachée est
+autorisée et emploie l'overload de notification ciblé.
+SSH n'est qu'un canal de maintenance de dernier recours ; il ne transporte
+jamais une commande souris et ne constitue pas une preuve HOGP.
+
+Le plan de contrôle API est optionnel et séparé. Le backend l'active par un
+objet `hogp_control` contenant la clé dédiée, les empreintes AEP/adaptateur/
+endpoint BLE/enfant HID et trois autorisations booléennes désactivées par
+défaut. La cible utilise `HogpControlAgent.exe`, construit par
+`Build-HogpControlAgent.ps1`, avec une configuration DPAPI et certificat
+épinglé distincte. `Manage-HogpControlAgent.ps1` inscrit uniquement la tâche
+qualificative `MC-HOGP-NATIVE-OWNER-001` à l'ouverture de session avec
+`RunLevel=Limited` ; cette inscription et la protection des artefacts exigent
+une console déjà administrative.
+La même et dernière élévation amorce `Manage-HogpMaintenanceAgent.ps1`. Sa
+tâche `Highest` n'a aucun déclencheur automatique et son action protégée est
+fixe. Le SID interactif peut la lire et l'exécuter, jamais la modifier ou la
+supprimer. Elle n'utilise ni le service SYSTEM de Codex ni une tâche générique.
+Les mises à jour suivantes utilisent un build `/deterministic+` et une requête
+signée par la clé privée RSA protégée DPAPI sur le backend. Le helper exige la
+séquence suivante, une expiration de quinze minutes, le SHA du candidat et le
+SHA de la configuration courante, puis remplace atomiquement le seul binaire et
+rollbacke si la tâche limitée ne redémarre pas. Une requête ne peut fournir ni
+chemin, commande, script ou configuration. Les échanges, reprises et mises à
+jour applicatives ultérieurs ne demandent aucun consentement interactif.
+L'autorisation `allow_hid_service_probe`/`AllowHidServiceProbe` est distincte
+des redémarrages PnP. Le probe GATT est la seule reprise installée dans cette
+qualification. `AllowAdapterRestart` et `AllowEndpointRestart` doivent rester
+`false` : leur activation est refusée tant qu'un helper privilégié séparé n'a
+pas été conçu et qualifié. L'instance de production reste inchangée.
+
+L'enrôlement des identités se prépare en lecture seule avec
+`HogpControlAgent.exe --inspect-identities <nom-HOGP> <résultat.json>` après le
+pairage réussi. L'inspection et les observations périodiques utilisent le
+sélecteur Windows limité aux périphériques BLE déjà appairés et un délai borné
+de 30 secondes. Cet appel ne fait que produire une requête AQS : il n'instancie
+aucun périphérique BLE et n'ouvre ni client, ni session, ni service GATT.
+La configuration emploie `HogpDeviceName`, les quatre empreintes
+sélectionnées et un `StatePath` exactement situé sous
+`%LOCALAPPDATA%\MousseControler\Qualification\MC-HOGP-NATIVE-OWNER-001`.
+L'action `Install` reçoit les empreintes attendues du binaire et de la
+configuration, les copie sous `Program Files`/`ProgramData`, retire les droits
+d'écriture des utilisateurs standards, réserve le binaire et la configuration
+à `SYSTEM`/administrateurs en écriture, accorde au seul SID de la tâche la
+lecture de la configuration DPAPI et place l'état anti-rejeu sous
+`LOCALAPPDATA` avec écriture limitée à ce SID, `SYSTEM` et Administrators.
+Elle inscrit ensuite la tâche et vérifie son action.
+`Start` ne réinscrit jamais la tâche : il contrôle les ACL, le manifeste,
+les deux empreintes, le principal Windows exact, `RunLevel=Limited` et le chemin
+d'état avant lancement. Les ACL des artefacts sont non héritées, possédées par
+`Administrators` et refusent tout droit de mutation hors
+`SYSTEM`/`Administrators`. L'état est possédé par le SID interactif exact et ne
+donne de mutation qu'à ce SID, `SYSTEM` et Administrators. Le contrôle des tiers
+porte sur les droits mutateurs primitifs,
+sans confondre les bits communs des agrégats `ReadAndExecute` et `FullControl`.
+Le type `Interactive`, le déclencheur `AtLogOn` du même SID et le
+répertoire de travail protégé sont également vérifiés. `Stop` conserve
+l'installation ; `Uninstall` est la suppression administrative explicite.
+
+Le premier échange sert seulement à apprendre la génération courante du
+provider et ne commande rien. Une génération différente peut autoriser en
+priorité une découverte non cachée et ponctuelle de l'unique service HID de
+l'AEP appairé exact. Tous les `GattDeviceService` et le `BluetoothLEDevice` sont
+libérés avant d'attendre l'apparition de l'enfant HID ; aucun `GattSession`,
+`MaintainConnection`, pairage, rapport ou client persistant n'est créé. Même en
+cas de terminaison tardive après timeout, une continuation libère les objets
+retournés. L'ouverture et la découverte partagent un budget global de 120
+secondes : la latence matérielle globale observée ne justifiait pas la borne de
+dix secondes, sans pour autant prouver la sous-opération fautive ni justifier
+une session persistante. Le probe s'exécute dans la tâche limitée, qui correspond
+au contexte où le Connect ponctuel a réussi. Les redémarrages PnP restent des
+capacités de protocole mais ne sont pas déployés : ils nécessitent un helper
+privilégié distinct et leurs politiques sont refusées par l'installateur.
+Chaque action est unique par génération,
+expirable, temporisée, corrélée à la séquence HMAC, acquittée et revalidée par
+précondition locale puis postcondition. Si Windows a déjà restauré le nœud,
+`not_required` acquitte sans exécuter `pnputil` ni rejouer. Après un redémarrage
+du runtime cible, une absence HID continue
+doit dépasser la grâce configurée avant la même reprise ciblée. Une empreinte
+divergente, plusieurs nœuds candidats ou un statut backend indisponible ferment
+la porte sans action. Un runtime non élevé reste suffisant pour le seul probe ;
+il interdit toujours toute commande PnP. Le runtime n'appelle aucune API GATT
+autre que ce probe ponctuel et le backend ne redémarre jamais le provider pour
+la seule absence d'abonné.
+La génération, la séquence anti-rejeu, l'historique borné des commandes et les
+acquittements sont persistés atomiquement. Une interruption au milieu d'une
+reprise produit `outcome_unknown` et interdit un rejeu automatique. Un
+acquittement n'est retiré de l'état cible qu'après écho exact de son
+identifiant et de son état par le backend. Une reprise interne du moteur fait
+tourner la génération ; un statut `advertising=False`
+est réparé comme panne provider, alors que `subscriber=False` reste un état
+externe sans recréation.
+
+Avant toute opération distante, `Resolve-QualificationHost.ps1` vérifie le rôle,
+le canal et le nom Windows observé. `DESKTOP-NPIHO8K` est la cible HOGP actuelle;
+`MonOrdinateur` est un hôte historique distinct. Le registre réel reste sous
+`runtime/` et aucun fallback implicite entre ces deux machines n'est autorisé.
+
+Le candidat HOGP est construit et qualifié une seule fois sur le backend. Une
+recompilation sur la cible ne constitue pas une preuve d'identité binaire si
+les empreintes du compilateur ou des références divergent. Pour un transfert
+de qualification, créer un jeton hexadécimal aléatoire dans un fichier local
+protégé, puis lancer `scripts/qualification/serve_hogp_candidate.py` avec le
+chemin du candidat, son SHA-256, une IPv4 LAN explicite, un port et une durée
+courte. Transmettre séparément l'URL et le jeton à la cible. Celle-ci vérifie le
+SHA-256 avant tout staging. Le serveur s'arrête après le premier GET autorisé
+ou au timeout ; il ne remplace jamais la vérification de la requête RSA.
+
+La commande loopback authentifiée `hogp_control_status` expose uniquement un
+état expurgé : génération courante, observation cible sans identités, âge,
+action en attente, état du dernier acquittement et politiques actives. Elle ne
+déclenche aucune action HID. Elle remplace les diagnostics administrateur
+interactifs pendant l'exploitation qualificative. Une nouvelle installation,
+une modification de configuration/helper/tâche ou une désinstallation reste une
+opération de frontière administrative explicite. Le binaire applicatif se met à
+jour par la maintenance signée ; le démarrage à l'ouverture de session et les
+opérations courantes ne redemandent pas l'UAC.
+Un échec de reprise ajoute seulement une catégorie fermée et expurgée
+(`precondition_failed`, `hid_service_probe_timeout`, etc.) à l'acquittement ;
+aucune exception, identité ou donnée PnP brute ne traverse ce diagnostic.
 
 `Start-InteractiveMouseQualification.ps1` refuse de démarrer la surface sûre si
 le bail cible ne correspond pas au run, au SHA et au backend. Le pilote matériel
@@ -237,10 +365,14 @@ Références Microsoft qui fondent ce protocole :
 
 - [pairage de périphériques Windows](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/pair-devices) ;
 - [propriétés AEP et adresse physique](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/device-information-properties) ;
+- [sélecteur des périphériques BLE appairés](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothledevice.getdeviceselectorfrompairingstate) ;
 - [client GATT et corrélation par adresse](https://learn.microsoft.com/en-us/windows/uwp/devices-sensors/gatt-client) ;
+- [lecture GATT non cachée](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothcachemode) ;
+- [libération d'un service GATT](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattdeviceservice) ;
 - [niveau de protection du pairage](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicepairingprotectionlevel) ;
 - [notification GATT ciblée](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattlocalcharacteristic.notifyvalueasync) ;
 - [serveur GATT et clients abonnés](https://learn.microsoft.com/en-us/windows/uwp/devices-sensors/gatt-server) ;
+- [niveau d'exécution d'une tâche planifiée](https://learn.microsoft.com/en-us/windows/win32/taskschd/taskschedulerschema-runlevel-principaltype-element) ;
 - [limite IoT Core du gestionnaire global de pairage entrant](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.deviceinformationpairing.tryregisterforallinboundpairingrequests).
 
 Sur Windows Desktop, la cible initie donc le pairage pendant une fenêtre courte

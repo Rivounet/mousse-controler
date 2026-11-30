@@ -30,6 +30,8 @@ class MouseApplicationService:
         action_executor: Any | None = None,
         capture_broker: Any | None = None,
         coordinator: OperationCoordinator | None = None,
+        *,
+        hogp_control: Any | None = None,
     ) -> None:
         action_coordinator = getattr(action_executor, "coordinator", None)
         if coordinator is not None and action_coordinator is not None and coordinator is not action_coordinator:
@@ -40,6 +42,7 @@ class MouseApplicationService:
         self._actions = action_executor
         self._captures = capture_broker
         self._coordinator = coordinator or action_coordinator or OperationCoordinator()
+        self._hogp_control = hogp_control
         self._sequence: SequenceRunner | Any | None = None
         self._sequence_lock = threading.Lock()
 
@@ -49,7 +52,11 @@ class MouseApplicationService:
 
     @property
     def availability(self) -> dict[str, bool]:
-        return {"actions": self._actions is not None, "captures": self._captures is not None}
+        return {
+            "actions": self._actions is not None,
+            "captures": self._captures is not None,
+            "hogp_control": self._hogp_control is not None,
+        }
 
     @property
     def sequence(self) -> Any | None:
@@ -69,6 +76,14 @@ class MouseApplicationService:
         status = getattr(self._transport, "status", None)
         if status is None:
             raise ApplicationError("transport status is unavailable")
+        return status()
+
+    def hogp_control_status(self) -> dict[str, Any]:
+        if self._hogp_control is None:
+            raise ApplicationError("HOGP control plane is unavailable")
+        status = getattr(self._hogp_control, "status", None)
+        if status is None:
+            raise ApplicationError("HOGP control status is unavailable")
         return status()
 
     def position_status(self) -> dict[str, Any]:

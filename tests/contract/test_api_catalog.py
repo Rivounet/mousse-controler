@@ -72,8 +72,8 @@ class ApiCatalogTests(unittest.TestCase):
 
     def test_registry_is_exhaustive_and_router_has_no_ghosts(self):
         expected = {
-            "api_catalog", "advertise_start", "transport_status", "position_status",
-            "position_metrics", "move", "click", "buttons", "scroll", "stop",
+            "api_catalog", "advertise_start", "transport_status", "hogp_control_status",
+            "position_status", "position_metrics", "move", "click", "buttons", "scroll", "stop",
             "capabilities", "action_submit", "action_status", "action_list",
             "action_cancel", "action_pause", "action_resume", "action_continue",
             "action_events", "capture_status", "capture_delete", "sequence_start",
@@ -81,7 +81,7 @@ class ApiCatalogTests(unittest.TestCase):
             "sequence_stop", "sequence_status",
         }
         self.assertEqual(command_names(), expected)
-        self.assertEqual(len(command_names()), 28)
+        self.assertEqual(len(command_names()), 29)
         handlers = {contract["_handler"] for contract in COMMAND_CONTRACTS.values()}
         implemented = {
             name for name, value in CommandGateway.__dict__.items()
@@ -114,12 +114,16 @@ class ApiCatalogTests(unittest.TestCase):
     def test_full_catalog_and_runtime_availability(self):
         result = self.request()
         self.assertEqual(result["counts"], {
-            "commands": 28, "action_types": 13, "websocket_events": 6,
+            "commands": 29, "action_types": 13, "websocket_events": 6,
         })
         self.assertEqual(result["totals"], result["counts"])
         by_name = {item["name"]: item for item in result["commands"]}
         self.assertEqual(by_name["action_submit"]["availability"]["status"], "unavailable")
         self.assertEqual(by_name["capture_status"]["availability"]["status"], "available")
+        self.assertEqual(
+            by_name["hogp_control_status"]["availability"]["status"],
+            "unavailable",
+        )
         self.assertTrue(all(item["availability"]["status"] == "unavailable"
                             for item in result["action_types"]))
         self.assertTrue(all(item["availability"]["status"] == "unavailable"
@@ -240,7 +244,7 @@ class ApiCatalogTests(unittest.TestCase):
                 "Content-Type": "application/json", "Authorization": "Bearer token"})
             response = connection.getresponse()
             self.assertEqual(response.status, 200)
-            self.assertEqual(json.loads(response.read())["counts"]["commands"], 28)
+            self.assertEqual(json.loads(response.read())["counts"]["commands"], 29)
             connection.close()
         finally:
             server.shutdown()

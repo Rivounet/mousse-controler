@@ -4,6 +4,7 @@ import time
 import unittest
 
 from mousse_controler.actions import ActionExecutor, ActionRegistry
+from mousse_controler.application import MouseApplicationService
 from mousse_controler.command_server import CommandError, CommandGateway
 from mousse_controler.controller import MouseController, PositionStore
 from mousse_controler.controller import PositionSnapshot
@@ -85,6 +86,46 @@ class CommandGatewayTests(unittest.TestCase):
 
         self.assertTrue(result["accepted"])
         self.assertEqual(result["status"]["buttons"], "0")
+
+    def test_hogp_control_status_is_observable_without_hid_action(self):
+        class HogpControlStub:
+            def status(self):
+                return {
+                    "enabled": True,
+                    "outstanding_action": "probe_hid_service",
+                }
+
+        application = MouseApplicationService(
+            self.controller,
+            self.transport,
+            ReceiverStub(),
+            self.actions,
+            hogp_control=HogpControlStub(),
+        )
+        gateway = CommandGateway(
+            b"token",
+            self.controller,
+            self.transport,
+            ReceiverStub(),
+            application=application,
+        )
+        before = list(self.transport.events)
+
+        result = gateway.execute(self.envelope(
+            "hogp_control_status", "hogp-control-status",
+        ))
+
+        self.assertTrue(result["status"]["enabled"])
+        self.assertEqual(
+            result["status"]["outstanding_action"], "probe_hid_service",
+        )
+        self.assertEqual(self.transport.events, before)
+
+    def test_hogp_control_status_fails_closed_when_plane_is_unavailable(self):
+        with self.assertRaisesRegex(CommandError, "control plane is unavailable"):
+            self.gateway.execute(self.envelope(
+                "hogp_control_status", "hogp-control-unavailable",
+            ))
 
     def test_position_status_reports_fresh_sample_without_hid_action(self):
         self.controller._positions.update(PositionSnapshot(
