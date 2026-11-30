@@ -145,13 +145,15 @@ function Set-MaintenanceTaskSddl([string]$UserSid) {
 
 function Assert-MaintenanceTask([string]$UserSid) {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction Stop
+    $triggers = @($task.Triggers | Where-Object { $null -ne $_ })
+    $actions = @($task.Actions | Where-Object { $null -ne $_ })
     if ($task.Principal.RunLevel.ToString() -ne 'Highest' -or
         $task.Principal.LogonType.ToString() -ne 'Interactive' -or
         (Resolve-Sid ([string]$task.Principal.UserId)) -ne $UserSid -or
-        @($task.Triggers).Count -ne 0 -or @($task.Actions).Count -ne 1) {
+        $triggers.Count -ne 0 -or $actions.Count -ne 1) {
         throw 'Maintenance task definition or principal is invalid'
     }
-    $action = $task.Actions[0]
+    $action = $actions[0]
     $expectedArguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -ConfigPath "{1}"' -f $updaterPath, $configPath
     if (-not [IO.Path]::GetFullPath([string]$action.Execute).Equals(
             [IO.Path]::GetFullPath($systemPowerShell),
