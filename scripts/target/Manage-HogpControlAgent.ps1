@@ -95,7 +95,7 @@ function Assert-ProtectedDirectory([string]$Path) {
     $administratorsSid = 'S-1-5-32-544'
     $systemSid = 'S-1-5-18'
     $item = Get-Item -LiteralPath $Path -Force
-    if (-not $item.PSIsContainer -or
+    if ($item -isnot [IO.DirectoryInfo] -or
         ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Protected path is not a regular directory: $Path"
     }
@@ -160,7 +160,7 @@ function Assert-UserStateDirectory([string]$Path, [string]$PrincipalSid) {
     $userSid = Resolve-PrincipalSid $PrincipalSid
     $allowedWriteSids = @('S-1-5-18', 'S-1-5-32-544', $userSid)
     $item = Get-Item -LiteralPath $Path -Force
-    if (-not $item.PSIsContainer -or
+    if ($item -isnot [IO.DirectoryInfo] -or
         ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "State path is not a regular directory: $Path"
     }

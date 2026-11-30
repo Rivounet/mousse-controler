@@ -63,6 +63,16 @@ class HogpMaintenanceContractTests(unittest.TestCase):
         self.assertIn("$triggers.Count -ne 0", source)
         self.assertIn("$actions.Count -ne 1", source)
         self.assertNotIn("@($task.Triggers).Count", source)
+        for script in (
+            MANAGER,
+            UPDATER,
+            ROOT / "scripts" / "target" / "Manage-HogpControlAgent.ps1",
+        ):
+            self.assertNotIn(
+                "PSIsContainer",
+                script.read_text(encoding="utf-8"),
+                f"{script.name} must remain safe under caller StrictMode",
+            )
         self.assertIn("(A;;GRGX;;;$UserSid)", source)
         self.assertIn("$dangerous = 0x500D0016", source)
         self.assertIn("Assert-MaintenanceTask", source)

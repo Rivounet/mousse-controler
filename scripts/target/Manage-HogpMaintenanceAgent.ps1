@@ -67,7 +67,7 @@ function Assert-RegularPath([string]$Path, [switch]$RequireLeaf) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Reparse point refused: $($item.FullName)"
         }
-        $item = if ($item.PSIsContainer) { $item.Parent } else { $item.Directory }
+        $item = if ($item -is [IO.DirectoryInfo]) { $item.Parent } else { $item.Directory }
     }
     return $full
 }
