@@ -68,6 +68,20 @@ class HogpControlAgentContractTests(unittest.TestCase):
         self.assertIn("HidServiceProbeTimeout = TimeSpan.FromSeconds(120)", source)
         self.assertIn("RemainingTimeout(HidServiceProbeTimeout", source)
         self.assertIn('"hid_service_probe_timeout"', source)
+        for detail in (
+            "hid_service_endpoint_mismatch",
+            "hid_service_access_denied",
+            "hid_service_enumeration_failed",
+            "hid_service_connection_failed",
+            "hid_service_connection_unavailable",
+            "hid_service_discovery_failed",
+            "hid_service_unreachable",
+            "hid_service_protocol_error",
+            "hid_service_count_mismatch",
+        ):
+            self.assertIn('"' + detail + '"', source)
+        self.assertIn("for (int attempt = 1; attempt <= 3; attempt++)", source)
+        self.assertIn("FindPairedAeps(enumerationTimeout)", source)
         self.assertIn("response.last_acknowledgment.detail", source)
         self.assertIn("searcher.Options.Timeout", source)
         self.assertIn("Environment.SpecialFolder.LocalApplicationData", source)

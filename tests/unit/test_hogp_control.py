@@ -166,6 +166,42 @@ class HogpControlCoordinatorTests(unittest.TestCase):
                         }),
                     )
 
+    def test_hid_probe_exposes_only_classified_failure_details(self) -> None:
+        allowed = (
+            "hid_service_endpoint_mismatch",
+            "hid_service_access_denied",
+            "hid_service_enumeration_failed",
+            "hid_service_connection_failed",
+            "hid_service_connection_unavailable",
+            "hid_service_discovery_failed",
+            "hid_service_unreachable",
+            "hid_service_protocol_error",
+            "hid_service_count_mismatch",
+        )
+        for detail in allowed:
+            with self.subTest(detail=detail):
+                coordinator = self.coordinator()
+                issued = coordinator.accept(
+                    "hogp-agent",
+                    report(
+                        provider_generation="22222222-2222-4222-8222-222222222222"
+                    ),
+                )["command"]
+                acknowledged = coordinator.accept(
+                    "hogp-agent",
+                    report(
+                        provider_generation=GENERATION,
+                        acknowledgment={
+                            "command_id": issued["command_id"],
+                            "state": "failed",
+                            "detail": detail,
+                        },
+                    ),
+                )
+                self.assertEqual(
+                    acknowledged["last_acknowledgment"]["detail"], detail
+                )
+
     def test_recovery_no_longer_required_is_acknowledged_without_replay(self) -> None:
         coordinator = self.coordinator()
         issued = coordinator.accept(

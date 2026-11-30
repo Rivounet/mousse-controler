@@ -150,6 +150,20 @@ namespace MousseControler.HogpControlAgent
         internal bool Paired;
     }
 
+    internal sealed class HidServiceProbeException : InvalidOperationException
+    {
+        internal string Detail { get; private set; }
+        internal bool Retryable { get; private set; }
+
+        internal HidServiceProbeException(
+            string detail, bool retryable, string message, Exception inner = null)
+            : base(message, inner)
+        {
+            Detail = detail;
+            Retryable = retryable;
+        }
+    }
+
     internal sealed class Agent : IDisposable
     {
         private const string AdapterRole = "bluetooth_adapter";
@@ -454,7 +468,7 @@ namespace MousseControler.HogpControlAgent
                         !before.Paired || before.PairedEndpoint == null)
                         throw new InvalidOperationException(
                             "HID service probe precondition is no longer satisfied");
-                    ProbeHidServiceOnce();
+                    ProbeHidService(token);
                     if (!WaitForPostcondition(false, token))
                         throw new InvalidOperationException(
                             "HID service probe postcondition failed");
@@ -483,6 +497,8 @@ namespace MousseControler.HogpControlAgent
 
         private static string ClassifyFailure(string action, Exception error)
         {
+            HidServiceProbeException probeFailure = error as HidServiceProbeException;
+            if (probeFailure != null) return probeFailure.Detail;
             string message = error.Message ?? string.Empty;
             if (message.IndexOf("not elevated", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "privilege_required";
@@ -546,38 +562,133 @@ namespace MousseControler.HogpControlAgent
             }
         }
 
-        private void ProbeHidServiceOnce()
+        private void ProbeHidService(CancellationToken token)
         {
             Stopwatch probe = Stopwatch.StartNew();
-            DeviceInformation[] matches = FindPairedAeps().Where(item =>
+            HidServiceProbeException lastFailure = null;
+            for (int attempt = 1; attempt <= 3; attempt++)
+            {
+                try
+                {
+                    ProbeHidServiceOnce(probe);
+                    return;
+                }
+                catch (HidServiceProbeException ex)
+                {
+                    lastFailure = ex;
+                    if (!ex.Retryable || attempt == 3) throw;
+                }
+                TimeSpan remaining = RemainingTimeout(
+                    HidServiceProbeTimeout, probe, "HID service probe");
+                int retryDelay = (int)Math.Min(2000.0, remaining.TotalMilliseconds);
+                if (retryDelay <= 0 || token.WaitHandle.WaitOne(retryDelay))
+                    throw new TimeoutException("HID service probe timed out");
+            }
+            throw lastFailure ?? new HidServiceProbeException(
+                "hid_service_probe_failed", false,
+                "HID service probe failed without a classified result");
+        }
+
+        private void ProbeHidServiceOnce(Stopwatch probe)
+        {
+            TimeSpan enumerationTimeout = RemainingTimeout(
+                HidServiceProbeTimeout, probe, "HID service probe");
+            if (enumerationTimeout > PairedAepEnumerationTimeout)
+                enumerationTimeout = PairedAepEnumerationTimeout;
+            DeviceInformationCollection pairedAeps;
+            try
+            {
+                pairedAeps = FindPairedAeps(enumerationTimeout);
+            }
+            catch (TimeoutException) { throw; }
+            catch (Exception ex)
+            {
+                throw new HidServiceProbeException(
+                    "hid_service_enumeration_failed", true,
+                    "paired HOGP endpoint enumeration failed", ex);
+            }
+            DeviceInformation[] matches = pairedAeps.Where(item =>
                 string.Equals(item.Name, config.HogpDeviceName, StringComparison.Ordinal) &&
                 item.Pairing.IsPaired &&
                 string.Equals(Hash(item.Id), config.TargetAepSha256,
                     StringComparison.Ordinal)).ToArray();
             if (matches.Length != 1)
-                throw new InvalidOperationException(
+                throw new HidServiceProbeException(
+                    "hid_service_endpoint_mismatch", false,
                     "expected exactly one enrolled paired HOGP endpoint");
-            using (BluetoothLEDevice device = AwaitBluetoothDevice(
-                BluetoothLEDevice.FromIdAsync(matches[0].Id).AsTask(),
-                "paired HOGP device connection",
-                RemainingTimeout(HidServiceProbeTimeout, probe,
-                    "HID service probe")))
+            BluetoothLEDevice openedDevice;
+            try
             {
-                if (device == null)
-                    throw new InvalidOperationException(
-                        "paired HOGP device connection returned null");
-                GattDeviceServicesResult services = AwaitGattServices(
-                    device.GetGattServicesForUuidAsync(
-                        GattServiceUuids.HumanInterfaceDevice,
-                        BluetoothCacheMode.Uncached).AsTask(),
-                    "HID service discovery",
+                openedDevice = AwaitBluetoothDevice(
+                    BluetoothLEDevice.FromIdAsync(matches[0].Id).AsTask(),
+                    "paired HOGP device connection",
                     RemainingTimeout(HidServiceProbeTimeout, probe,
                         "HID service probe"));
+            }
+            catch (TimeoutException) { throw; }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw new HidServiceProbeException(
+                    "hid_service_access_denied", false,
+                    "paired HOGP device connection was denied", ex);
+            }
+            catch (Exception ex)
+            {
+                throw new HidServiceProbeException(
+                    "hid_service_connection_failed", true,
+                    "paired HOGP device connection failed", ex);
+            }
+            using (BluetoothLEDevice device = openedDevice)
+            {
+                if (device == null)
+                    throw new HidServiceProbeException(
+                        "hid_service_connection_unavailable", true,
+                        "paired HOGP device connection returned null");
+                GattDeviceServicesResult services;
                 try
                 {
-                    if (services.Status != GattCommunicationStatus.Success ||
-                        services.Services.Count != 1)
-                        throw new InvalidOperationException(
+                    services = AwaitGattServices(
+                        device.GetGattServicesForUuidAsync(
+                            GattServiceUuids.HumanInterfaceDevice,
+                            BluetoothCacheMode.Uncached).AsTask(),
+                        "HID service discovery",
+                        RemainingTimeout(HidServiceProbeTimeout, probe,
+                            "HID service probe"));
+                }
+                catch (TimeoutException) { throw; }
+                catch (UnauthorizedAccessException ex)
+                {
+                    throw new HidServiceProbeException(
+                        "hid_service_access_denied", false,
+                        "HID service discovery was denied", ex);
+                }
+                catch (Exception ex)
+                {
+                    throw new HidServiceProbeException(
+                        "hid_service_discovery_failed", true,
+                        "HID service discovery failed", ex);
+                }
+                if (services == null)
+                    throw new HidServiceProbeException(
+                        "hid_service_discovery_failed", true,
+                        "HID service discovery returned no result");
+                try
+                {
+                    if (services.Status == GattCommunicationStatus.AccessDenied)
+                        throw new HidServiceProbeException(
+                            "hid_service_access_denied", false,
+                            "HID service discovery was denied");
+                    if (services.Status == GattCommunicationStatus.Unreachable)
+                        throw new HidServiceProbeException(
+                            "hid_service_unreachable", true,
+                            "HID service was unreachable");
+                    if (services.Status != GattCommunicationStatus.Success)
+                        throw new HidServiceProbeException(
+                            "hid_service_protocol_error", true,
+                            "HID service discovery returned a protocol error");
+                    if (services.Services.Count != 1)
+                        throw new HidServiceProbeException(
+                            "hid_service_count_mismatch", true,
                             "expected exactly one reachable HID service");
                 }
                 finally
@@ -635,11 +746,16 @@ namespace MousseControler.HogpControlAgent
 
         internal static DeviceInformationCollection FindPairedAeps()
         {
+            return FindPairedAeps(PairedAepEnumerationTimeout);
+        }
+
+        internal static DeviceInformationCollection FindPairedAeps(TimeSpan timeout)
+        {
             return AwaitResult(
                 DeviceInformation.FindAllAsync(
                     PairedAepSelector(), null,
                     DeviceInformationKind.AssociationEndpoint).AsTask(),
-                "paired Bluetooth AEP enumeration", PairedAepEnumerationTimeout);
+                "paired Bluetooth AEP enumeration", timeout);
         }
 
         internal static T AwaitResult<T>(Task<T> task, string operation)

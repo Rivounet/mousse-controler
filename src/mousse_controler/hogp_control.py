@@ -87,6 +87,11 @@ class HogpControlCoordinator:
     _ACK_DETAILS = {
         "privilege_required", "local_policy_denied", "precondition_failed",
         "postcondition_failed", "hid_service_probe_timeout",
+        "hid_service_endpoint_mismatch", "hid_service_access_denied",
+        "hid_service_enumeration_failed",
+        "hid_service_connection_failed", "hid_service_connection_unavailable",
+        "hid_service_discovery_failed", "hid_service_unreachable",
+        "hid_service_protocol_error", "hid_service_count_mismatch",
         "hid_service_probe_failed", "operation_timeout", "operation_failed",
     }
 
