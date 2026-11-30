@@ -1,0 +1,101 @@
+{
+  "schema": "native-hogp-target-prepair-summary-v1",
+  "qualification": "MC-HOGP-FIRST-PRINCIPLES-TARGET-PREPAIR-001",
+  "verdict": "NOT_READY",
+  "target": "DESKTOP-NPIHO8K",
+  "peer": "MINI-PC-BACKEND",
+  "observation_utc": "2026-11-30T18:41:17.6025665Z",
+  "git": {
+    "base": "6b6de0caf2c354b9855922439c6449b272246161",
+    "origin_main_at_fetch": "6b6de0caf2c354b9855922439c6449b272246161",
+    "branch": "qualification/mc-hogp-first-principles-target-prepair-001",
+    "clean_at_branch_creation": true
+  },
+  "radio": {
+    "state": "On",
+    "low_energy": true,
+    "central": true,
+    "peripheral": false,
+    "le_secure_connections_reported": true
+  },
+  "session": {
+    "id": 1,
+    "explorer_same_session": true
+  },
+  "pnp": {
+    "adapter": "Qualcomm Atheros Bluetooth 4.0",
+    "adapter_present": true,
+    "adapter_status": "OK",
+    "adapter_problem_code": 0,
+    "native_hid_inf_present": true,
+    "native_hid_historical_count": 1,
+    "native_hid_present_count": 0,
+    "observed_hid_instance_shape_matches": 1,
+    "exact_peer_pnp_present_count": 1,
+    "services": [
+      {
+        "state": "Running",
+        "name": "bthserv"
+      },
+      {
+        "state": "Running",
+        "name": "DeviceAssociationService"
+      }
+    ]
+  },
+  "blockers": [
+    {
+      "code": "competing_control_process",
+      "process": "HogpControlAgent.exe",
+      "count": 1,
+      "supervisor_task_running": true,
+      "supervisor_gatt_activity_observed": false
+    }
+  ],
+  "unverified": [
+    "live_advertisement",
+    "pairing_consent",
+    "bond",
+    "link",
+    "peer_gatt_services",
+    "native_hid_binding_for_peer",
+    "mouse_effect",
+    "reconnect"
+  ],
+  "checks": {
+    "csharp_build_warn_as_error": "PASS",
+    "binaries": [
+      {
+        "artifact": "TargetHogpQualification.exe",
+        "sdk": "10.0.26100.0",
+        "sha256": "4C65AF6B3D9047765A856358FD78B834FE65DB7D31C5D82CFFFEEEA735CC58CA"
+      },
+      {
+        "artifact": "TargetHogpQualificationTests.exe",
+        "sdk": "10.0.26100.0",
+        "sha256": "21E03C0F436F44485ADA4E9719A1FCA8EC9687B4B0651FB2C4130EE013EDF2B0"
+      }
+    ],
+    "csharp_synthetic_tests": "PASS",
+    "pnp_synthetic_and_static_tests": {
+      "7": "PASS",
+      "5.1": "PASS"
+    },
+    "powershell_parse": {
+      "7": 4,
+      "5.1": 4
+    },
+    "diff_check": "PASS"
+  },
+  "actions": {
+    "system_changes": 0,
+    "bluetooth_changes": 0,
+    "advertisement_windows_started": 0,
+    "pair_calls": 0,
+    "unpair_calls": 0,
+    "gatt_connections_requested": 0,
+    "hid_reports_emitted": 0,
+    "uac_attempts": 0,
+    "published": false
+  }
+}
