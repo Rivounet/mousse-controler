@@ -71,6 +71,14 @@ class HogpControlAgentContractTests(unittest.TestCase):
         self.assertIn("response.last_acknowledgment.detail", source)
         self.assertIn("searcher.Options.Timeout", source)
 
+        probe_start = source.index('else if (command.action == "probe_hid_service")')
+        probe_end = source.index("else\n                {", probe_start)
+        self.assertNotIn("IsElevated()", source[probe_start:probe_end])
+        adapter_start = source.index('if (command.action == "restart_bluetooth_adapter")')
+        endpoint_start = source.index('else if (command.action == "restart_paired_endpoint")')
+        self.assertIn("if (!IsElevated())", source[adapter_start:endpoint_start])
+        self.assertIn("if (!IsElevated())", source[endpoint_start:probe_start])
+
     def test_agent_build_is_separate_and_uses_windows_metadata(self) -> None:
         source = (ROOT / "scripts" / "build" / "Build-HogpControlAgent.ps1").read_text(
             encoding="utf-8"
@@ -81,16 +89,24 @@ class HogpControlAgentContractTests(unittest.TestCase):
         self.assertIn("System.Management.dll", source)
         self.assertNotIn("PositionAgent.exe", source)
 
-    def test_deployed_control_agent_is_a_distinct_elevated_task(self) -> None:
+    def test_deployed_control_agent_is_a_distinct_limited_probe_task(self) -> None:
         source = (ROOT / "scripts" / "target" / "Manage-HogpControlAgent.ps1").read_text(
             encoding="utf-8"
         )
 
         self.assertIn("MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent", source)
-        self.assertIn("-RunLevel Highest", source)
+        self.assertIn("-RunLevel Limited", source)
+        self.assertNotIn("-RunLevel Highest", source)
         self.assertIn("New-ScheduledTaskTrigger -AtLogOn", source)
         self.assertIn("$env:ProgramFiles", source)
         self.assertIn("$env:ProgramData", source)
+        self.assertIn("$env:LOCALAPPDATA", source)
+        self.assertIn("Set-UserStateDirectoryAcl", source)
+        self.assertIn("Assert-UserStateDirectory", source)
+        self.assertIn("Assert-ReadAccessRule", source)
+        self.assertIn("$legacyStatePath", source)
+        self.assertIn("-ReadPrincipalSid $userIdentity.User.Value", source)
+        self.assertIn("PnP recovery requires a separate privileged helper", source)
         self.assertIn("Set-ProtectedDirectoryAcl", source)
         self.assertIn("AreAccessRulesProtected", source)
         self.assertIn("unexpected principal", source)
@@ -107,14 +123,13 @@ class HogpControlAgentContractTests(unittest.TestCase):
         for aggregate in ("::Write -bor", "::Modify -bor", "::FullControl -bor"):
             self.assertNotIn(aggregate, dangerous)
         self.assertIn("ExpectedExecutableSha256", source)
-        self.assertIn("mousse-hogp-control-install-v1", source)
+        self.assertIn("mousse-hogp-control-install-v2", source)
         self.assertIn("Assert-InstallationIntegrity", source)
         self.assertIn("principal_sid", source)
         self.assertIn("Resolve-PrincipalSid", source)
         self.assertIn("MSFT_TaskLogonTrigger", source)
         self.assertIn("LogonType.ToString() -ne 'Interactive'", source)
         self.assertIn("action.WorkingDirectory", source)
-        self.assertNotIn("$env:LOCALAPPDATA", source)
         self.assertNotIn("PositionAgent", source)
         self.assertNotIn("PairingTool", source)
 

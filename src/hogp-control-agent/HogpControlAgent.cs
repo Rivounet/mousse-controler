@@ -400,9 +400,9 @@ namespace MousseControler.HogpControlAgent
             string detail = null;
             try
             {
-                if (!IsElevated()) throw new InvalidOperationException("agent is not elevated");
                 if (command.action == "restart_bluetooth_adapter")
                 {
+                    if (!IsElevated()) throw new InvalidOperationException("agent is not elevated");
                     if (!config.AllowAdapterRestart)
                         throw new InvalidOperationException("adapter restart is disabled locally");
                     Observation before = Observe();
@@ -421,6 +421,7 @@ namespace MousseControler.HogpControlAgent
                 }
                 else if (command.action == "restart_paired_endpoint")
                 {
+                    if (!IsElevated()) throw new InvalidOperationException("agent is not elevated");
                     if (!config.AllowEndpointRestart)
                         throw new InvalidOperationException("endpoint restart is disabled locally");
                     Observation before = Observe();

@@ -241,12 +241,15 @@ défaut. La cible utilise `HogpControlAgent.exe`, construit par
 `Build-HogpControlAgent.ps1`, avec une configuration DPAPI et certificat
 épinglé distincte. `Manage-HogpControlAgent.ps1` inscrit uniquement la tâche
 qualificative `MC-HOGP-NATIVE-OWNER-001` à l'ouverture de session avec
-`RunLevel=Highest` ; cette inscription exige une console déjà administrative.
+`RunLevel=Limited` ; cette inscription et la protection des artefacts exigent
+une console déjà administrative.
 Elle constitue l'unique élévation de provisioning : les échanges et reprises
 ultérieurs ne demandent aucun consentement interactif.
 L'autorisation `allow_hid_service_probe`/`AllowHidServiceProbe` est distincte
-des redémarrages PnP. Elle ne doit être activée que pour la qualification native
-owner ; l'instance de production reste inchangée.
+des redémarrages PnP. Le probe GATT est la seule reprise installée dans cette
+qualification. `AllowAdapterRestart` et `AllowEndpointRestart` doivent rester
+`false` : leur activation est refusée tant qu'un helper privilégié séparé n'a
+pas été conçu et qualifié. L'instance de production reste inchangée.
 
 L'enrôlement des identités se prépare en lecture seule avec
 `HogpControlAgent.exe --inspect-identities <nom-HOGP> <résultat.json>` après le
@@ -256,16 +259,21 @@ de 30 secondes. Cet appel ne fait que produire une requête AQS : il n'instancie
 aucun périphérique BLE et n'ouvre ni client, ni session, ni service GATT.
 La configuration emploie `HogpDeviceName`, les quatre empreintes
 sélectionnées et un `StatePath` exactement situé sous
-`C:\ProgramData\MousseControler\Qualification\MC-HOGP-NATIVE-OWNER-001`.
+`%LOCALAPPDATA%\MousseControler\Qualification\MC-HOGP-NATIVE-OWNER-001`.
 L'action `Install` reçoit les empreintes attendues du binaire et de la
 configuration, les copie sous `Program Files`/`ProgramData`, retire les droits
-d'écriture des utilisateurs standards, réserve configuration, secret DPAPI et
-état à `SYSTEM`/administrateurs, inscrit la tâche puis vérifie son action.
+d'écriture des utilisateurs standards, réserve le binaire et la configuration
+à `SYSTEM`/administrateurs en écriture, accorde au seul SID de la tâche la
+lecture de la configuration DPAPI et place l'état anti-rejeu sous
+`LOCALAPPDATA` avec écriture limitée à ce SID, `SYSTEM` et Administrators.
+Elle inscrit ensuite la tâche et vérifie son action.
 `Start` ne réinscrit jamais la tâche : il contrôle les ACL, le manifeste,
-les deux empreintes, le principal Windows exact et `RunLevel=Highest` avant
-lancement. Les ACL sont non héritées, possédées par `Administrators`, refusent
-tout droit de mutation hors `SYSTEM`/`Administrators` et garantissent leur
-contrôle total. Le contrôle des tiers porte sur les droits mutateurs primitifs,
+les deux empreintes, le principal Windows exact, `RunLevel=Limited` et le chemin
+d'état avant lancement. Les ACL des artefacts sont non héritées, possédées par
+`Administrators` et refusent tout droit de mutation hors
+`SYSTEM`/`Administrators`. L'état est possédé par le SID interactif exact et ne
+donne de mutation qu'à ce SID, `SYSTEM` et Administrators. Le contrôle des tiers
+porte sur les droits mutateurs primitifs,
 sans confondre les bits communs des agrégats `ReadAndExecute` et `FullControl`.
 Le type `Interactive`, le déclencheur `AtLogOn` du même SID et le
 répertoire de travail protégé sont également vérifiés. `Stop` conserve
@@ -281,17 +289,19 @@ cas de terminaison tardive après timeout, une continuation libère les objets
 retournés. L'ouverture et la découverte partagent un budget global de 120
 secondes : la latence matérielle globale observée ne justifiait pas la borne de
 dix secondes, sans pour autant prouver la sous-opération fautive ni justifier
-une session persistante. Le redémarrage PnP de
-l'endpoint reste un fallback séparé ; un
-adaptateur absent ou en code problème peut autoriser son redémarrage exact.
+une session persistante. Le probe s'exécute dans la tâche limitée, qui correspond
+au contexte où le Connect ponctuel a réussi. Les redémarrages PnP restent des
+capacités de protocole mais ne sont pas déployés : ils nécessitent un helper
+privilégié distinct et leurs politiques sont refusées par l'installateur.
 Chaque action est unique par génération,
 expirable, temporisée, corrélée à la séquence HMAC, acquittée et revalidée par
 précondition locale puis postcondition. Si Windows a déjà restauré le nœud,
 `not_required` acquitte sans exécuter `pnputil` ni rejouer. Après un redémarrage
 du runtime cible, une absence HID continue
-doit dépasser la grâce configurée avant la même reprise ciblée. Un runtime non
-élevé, une empreinte divergente, plusieurs nœuds candidats ou un statut backend
-indisponible ferment la porte sans action. Le runtime n'appelle aucune API GATT
+doit dépasser la grâce configurée avant la même reprise ciblée. Une empreinte
+divergente, plusieurs nœuds candidats ou un statut backend indisponible ferment
+la porte sans action. Un runtime non élevé reste suffisant pour le seul probe ;
+il interdit toujours toute commande PnP. Le runtime n'appelle aucune API GATT
 autre que ce probe ponctuel et le backend ne redémarre jamais le provider pour
 la seule absence d'abonné.
 La génération, la séquence anti-rejeu, l'historique borné des commandes et les

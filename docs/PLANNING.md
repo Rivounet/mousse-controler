@@ -2,8 +2,8 @@
 
 | Chantier | État | Critère de clôture |
 |---|---|---|
-| Qualification like-prod sur `DESKTOP-NPIHO8K` depuis le `main` courant | **EN COURS — CORRECTIF DE REPRISE À QUALIFIER** | provisioning élevé unique au SHA final, puis pairage persistant sans nouveau consentement/UAC courant, instance HOGP dédiée, paire de baux, abonné unique autorisé, actions sur surface sûre et preuves au SHA exact |
-| Reconnexion HOGP cible | **CORRECTIF DE DÉLAI IMPLÉMENTÉ — MATÉRIEL À REQUALIFIER** | pilote HID Windows seul Report Host ; probe GATT ponctuel sous budget global 120 s, acquittement expurgé, puis reprise du même bond après recréation provider, cycle radio et redémarrage cible |
+| Qualification like-prod sur `DESKTOP-NPIHO8K` depuis le `main` courant | **EN COURS — FRONTIÈRE GATT LIMITÉE À QUALIFIER** | provisioning élevé unique au SHA final, puis tâche GATT limitée, pairage persistant sans nouveau consentement/UAC courant, instance HOGP dédiée, paire de baux, abonné unique autorisé, actions sur surface sûre et preuves au SHA exact |
+| Reconnexion HOGP cible | **SÉPARATION DE PRIVILÈGES IMPLÉMENTÉE — MATÉRIEL À REQUALIFIER** | pilote HID Windows seul Report Host ; probe GATT ponctuel en tâche limitée sous budget global 120 s, PnP privilégié désactivé, puis reprise du même bond après recréation provider, cycle radio et redémarrage cible |
 | Production `mini-pc-backend` | **PRÉSERVÉE — HORS QUALIFICATION** | aucune tâche de production repointée ou utilisée par le run like-prod |
 | Preuves `MonOrdinateur` | **HISTORIQUES UNIQUEMENT** | ne sont jamais présentées comme preuve pour `DESKTOP-NPIHO8K` |
 | Robustesse R0–R5 et R6 | Fusionnés | Qualifications logicielles et rapports historiques conservés |

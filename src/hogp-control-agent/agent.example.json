@@ -13,5 +13,5 @@
   "AllowAdapterRestart": false,
   "AllowEndpointRestart": false,
   "AllowHidServiceProbe": false,
-  "StatePath": "C:\\ProgramData\\MousseControler\\Qualification\\MC-HOGP-NATIVE-OWNER-001\\agent-state.json"
+  "StatePath": "C:\\Users\\USERNAME\\AppData\\Local\\MousseControler\\Qualification\\MC-HOGP-NATIVE-OWNER-001\\agent-state.json"
 }

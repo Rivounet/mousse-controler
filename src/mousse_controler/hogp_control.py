@@ -351,9 +351,8 @@ class HogpControlCoordinator:
                 if transport_available and advertising else None
             )
             if (command is None and not authorized and transport_available and
-                    advertising and
-                    report["elevated"]):
-                if (self._policy.allow_adapter_restart and
+                    advertising):
+                if (self._policy.allow_adapter_restart and report["elevated"] and
                         (not report["radio_present"] or
                          report["adapter_problem_code"] != 0)):
                     command = self._new_command(
@@ -366,7 +365,8 @@ class HogpControlCoordinator:
                     command = self._new_command(
                         "probe_hid_service", now_ms, now_monotonic_ms,
                     )
-                elif (self._policy.allow_endpoint_restart and endpoint_missing and
+                elif (self._policy.allow_endpoint_restart and report["elevated"] and
+                      endpoint_missing and
                       (endpoint_grace_elapsed or
                        report.get("provider_generation") not in
                        (None, self._provider_generation))):

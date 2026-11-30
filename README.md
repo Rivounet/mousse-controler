@@ -47,8 +47,10 @@ Le « runtime contrôle HOGP » est `HogpControlAgent.exe`, code applicatif
 qualificatif déployé sur la cible. Il est distinct de PositionAgent et de tout
 agent Codex : il ne transporte aucune commande souris, n'ouvre aucune session
 GATT persistante et ne devient jamais Report Host. En qualification seulement,
-il peut exécuter une découverte HID ponctuelle, bornée et immédiatement libérée,
-ou les reprises PnP explicitement autorisées et liées aux identités enrôlées.
+sa tâche limitée peut exécuter une découverte HID ponctuelle, bornée et
+immédiatement libérée. Les reprises PnP exigeraient un helper privilégié
+distinct ; elles ne sont pas installées et restent désactivées dans la
+qualification courante.
 
 Le moteur HOGP actif est PowerShell/WinRT dans un MSIX. Les sources C++ HOGP
 sont historiques et conservées faute de preuve d'absence totale d'usage. Le

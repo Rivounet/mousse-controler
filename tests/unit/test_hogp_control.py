@@ -551,8 +551,20 @@ class HogpControlCoordinatorTests(unittest.TestCase):
             resumed["command"]["command_id"], issued["command"]["command_id"],
         )
 
-    def test_non_elevated_agent_never_receives_pnp_command(self) -> None:
+    def test_non_elevated_agent_can_probe_but_never_receives_pnp_command(self) -> None:
         response = self.coordinator().accept(
+            "hogp-agent",
+            report(
+                elevated=False,
+                provider_generation="22222222-2222-4222-8222-222222222222",
+            ),
+        )
+
+        self.assertEqual(response["command"]["action"], "probe_hid_service")
+
+        adapter_response = self.coordinator(
+            allow_hid_service_probe=False,
+        ).accept(
             "hogp-agent",
             report(
                 elevated=False,
@@ -562,8 +574,18 @@ class HogpControlCoordinatorTests(unittest.TestCase):
                 provider_generation="22222222-2222-4222-8222-222222222222",
             ),
         )
+        self.assertIsNone(adapter_response["command"])
 
-        self.assertIsNone(response["command"])
+        endpoint_response = self.coordinator(
+            allow_hid_service_probe=False,
+        ).accept(
+            "hogp-agent",
+            report(
+                elevated=False,
+                provider_generation="22222222-2222-4222-8222-222222222222",
+            ),
+        )
+        self.assertIsNone(endpoint_response["command"])
 
     def test_identity_or_key_mismatch_is_rejected(self) -> None:
         coordinator = self.coordinator()

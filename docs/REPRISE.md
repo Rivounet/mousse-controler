@@ -23,12 +23,14 @@
   le moteur qu'après une panne réelle de son canal ;
 - le plan de contrôle optionnel `/v1/hogp-control` est servi sur le même HTTPS
   mais utilise une clé, une séquence et un runtime cible distincts. Ses actions
-  de probe HID/PnP sont désactivées par défaut et exigent tâche élevée et
-  identités enrôlées ; le probe est ponctuel, borné et libère toutes les
-  références GATT avant la preuve native ;
+  de probe HID/PnP sont désactivées par défaut et exigent les identités
+  enrôlées ; le probe GATT s'exécute en tâche limitée, reste ponctuel et libère
+  toutes les références avant la preuve native. Les reprises PnP nécessitent un
+  helper privilégié distinct, non installé pour cette qualification ;
 - « agent cible » désigne `HogpControlAgent.exe`, le runtime déployé sur la
-  cible, et non Codex ; installation et état sont protégés sous
-  `Program Files`/`ProgramData`, vérifiés par empreinte et persistants ;
+  cible, et non Codex ; binaire/configuration sont protégés sous
+  `Program Files`/`ProgramData`, l'état mutable sous `LOCALAPPDATA`, et tous sont
+  liés au même SID et vérifiés par empreinte/ACL ;
 - l'enrôlement Bluetooth est une opération atomique : annonce unique au nom
   exact, connectable et HID, résolution immédiate de cette adresse rotative,
   pairage standard chiffré, puis émission de l'identité AEP durable ;
@@ -78,12 +80,13 @@
 
 Si le plan de contrôle est activé pour la qualification, construire
 `HogpControlAgent.exe`, l'inscrire sous le nom de tâche qualificatif dédié avec
-`RunLevel=Highest`, vérifier que son premier échange ne commande rien, puis
+`RunLevel=Limited`, vérifier que son premier échange ne commande rien, puis
 n'autoriser qu'une action à la fois. Cette installation est l'unique élévation
 de provisioning attendue : ensuite, démarrage au logon, récupération et état
 expurgé `hogp_control_status` ne nécessitent plus de validation UAC. Une
-installation refusée ou un runtime non élevé est un blocage explicite, jamais
-une raison de désactiver l'UAC ou de relâcher les contrôles.
+installation refusée, un runtime qui n'est pas `Limited` ou une politique PnP
+activée sans helper distinct est un blocage explicite, jamais une raison de
+désactiver l'UAC ou de relâcher les contrôles.
 Le probe GATT partage un budget total de 120 secondes entre ouverture du device
 et découverte HID non cachée ; son acquittement d'échec expose uniquement une
 catégorie fermée, jamais le texte d'exception.

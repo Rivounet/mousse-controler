@@ -85,13 +85,14 @@ qualifient pas `DESKTOP-NPIHO8K`.
   une action. Il ne reçoit aucune commande souris et n'est pas un service caché.
 - **Agent de contrôle HOGP** : observe exclusivement les identités enrôlées et
   l'état Windows Bluetooth/PnP/HID. Une réponse API peut demander un unique
-  probe HID ou redémarrage PnP borné si la politique backend et la politique
-  locale l'autorisent, si le runtime est élevé et si toutes les empreintes
-  concordent. Le probe ouvre l'unique AEP appairé attendu, exige exactement un
-  service HID non caché, puis libère tous les services et le device avant la
-  postcondition PnP. Ouverture et découverte partagent un budget global de 120
-  secondes, dimensionné d'après la latence matérielle observée. Il ne maintient
-  aucune session et ne lit ni n'écrit aucun rapport HID.
+  probe HID si les politiques locale et backend l'autorisent et si toutes les
+  empreintes concordent. Ce chemin GATT s'exécute au niveau utilisateur : la
+  qualification a démontré que le même probe échoue depuis la tâche élevée et
+  réussit en contexte interactif limité. Il ouvre l'unique AEP appairé attendu,
+  exige exactement un service HID non caché, puis libère tous les services et
+  le device avant la postcondition PnP. Ouverture et découverte partagent un
+  budget global de 120 secondes. Il ne maintient aucune session et ne lit ni
+  n'écrit aucun rapport HID.
   Il utilise uniquement le sélecteur statique Windows des périphériques BLE
   déjà appairés. `GattSession`, `MaintainConnection`, le pairage et les API
   d'entrée restent interdits.
@@ -107,12 +108,15 @@ qualifient pas `DESKTOP-NPIHO8K`.
   ne retire sa commande courante que si leurs identifiants correspondent. Dans
   une même réponse, cet écho reçu est prioritaire sur une expiration simultanée
   d'une autre commande ; l'expiration reste mémorisée pour le cycle suivant.
-  Son installation `RunLevel=Highest` constitue la frontière privilégiée
-  persistante : après le provisioning administratif initial, les observations,
-  reprises et diagnostics courants passent par le runtime/API sans nouvelle
-  invite UAC. Le bail cible courant reste sous `LOCALAPPDATA`, propriété de la
-  session interactive, et non sous le stockage administrateur de l'agent.
-  L'UAC n'est ni désactivé ni contourné.
+  La tâche persistante est `RunLevel=Limited`. Le binaire et la configuration
+  restent installés en lecture seule sous `Program Files`/`ProgramData`, tandis
+  que l'état anti-rejeu appartient au même utilisateur sous `LOCALAPPDATA`.
+  Les redémarrages PnP exigent une frontière privilégiée distincte qui n'est
+  pas installée dans cette qualification ; leurs politiques restent donc
+  désactivées et le gestionnaire refuse une configuration qui les activerait.
+  Après le provisioning administratif initial, observations, probe, reprise et
+  diagnostic courant ne demandent plus d'UAC. L'UAC n'est ni désactivé ni
+  contourné.
 - **LAN** : HTTPS sur réseau privé, certificat épinglé, HMAC-SHA-256, anti-rejeu,
   séquence, horodatage, secrets protégés, aucun port entrant sur la cible.
   Toute identité de clé déclarée pour le plan de contrôle reste réservée à

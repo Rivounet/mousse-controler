@@ -14,9 +14,11 @@ $contract = 'MC-HOGP-NATIVE-OWNER-001'
 $taskName = 'MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent'
 $installDirectory = Join-Path $env:ProgramFiles "MousseControler\Qualification\$contract"
 $configDirectory = Join-Path $env:ProgramData "MousseControler\Qualification\$contract"
+$stateDirectory = Join-Path $env:LOCALAPPDATA "MousseControler\Qualification\$contract"
 $executablePath = Join-Path $installDirectory 'HogpControlAgent.exe'
 $configPath = Join-Path $configDirectory 'hogp-control-agent.json'
-$statePath = Join-Path $configDirectory 'agent-state.json'
+$statePath = Join-Path $stateDirectory 'agent-state.json'
+$legacyStatePath = Join-Path $configDirectory 'agent-state.json'
 $manifestPath = Join-Path $configDirectory 'install-manifest.json'
 
 function Test-Administrator {
@@ -47,7 +49,8 @@ function Resolve-PrincipalSid([string]$Value) {
         [Security.Principal.SecurityIdentifier])).Value
 }
 
-function Set-ProtectedDirectoryAcl([string]$Path, [switch]$AllowUsersRead) {
+function Set-ProtectedDirectoryAcl(
+        [string]$Path, [switch]$AllowUsersRead, [string]$ReadPrincipalSid) {
     $administrators = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
     $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
     $users = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
@@ -63,6 +66,27 @@ function Set-ProtectedDirectoryAcl([string]$Path, [switch]$AllowUsersRead) {
     if ($AllowUsersRead) {
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
             $users, 'ReadAndExecute', $inheritance, $propagation, 'Allow'))
+    }
+    if ($ReadPrincipalSid) {
+        $reader = [Security.Principal.SecurityIdentifier]::new($ReadPrincipalSid)
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $reader, 'ReadAndExecute', $inheritance, $propagation, 'Allow'))
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+function Set-UserStateDirectoryAcl([string]$Path, [string]$PrincipalSid) {
+    $administrators = [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
+    $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+    $user = [Security.Principal.SecurityIdentifier]::new($PrincipalSid)
+    $inheritance = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $propagation = [Security.AccessControl.PropagationFlags]::None
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner($user)
+    foreach ($principal in @($system, $administrators, $user)) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            $principal, 'FullControl', $inheritance, $propagation, 'Allow'))
     }
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
@@ -117,6 +141,68 @@ function Assert-ProtectedDirectory([string]$Path) {
     }
 }
 
+function Assert-ReadAccessRule([string]$Path, [string]$PrincipalSid) {
+    $expectedSid = Resolve-PrincipalSid $PrincipalSid
+    $rules = @((Get-Acl -LiteralPath $Path).Access | Where-Object {
+        $_.AccessControlType -eq 'Allow' -and
+        $_.IdentityReference.Translate(
+            [Security.Principal.SecurityIdentifier]).Value -eq $expectedSid -and
+        ($_.FileSystemRights -band
+            [Security.AccessControl.FileSystemRights]::ReadAndExecute) -eq
+            [Security.AccessControl.FileSystemRights]::ReadAndExecute
+    })
+    if ($rules.Count -eq 0) {
+        throw "Protected path does not grant required read access: $Path"
+    }
+}
+
+function Assert-UserStateDirectory([string]$Path, [string]$PrincipalSid) {
+    $userSid = Resolve-PrincipalSid $PrincipalSid
+    $allowedWriteSids = @('S-1-5-18', 'S-1-5-32-544', $userSid)
+    $item = Get-Item -LiteralPath $Path -Force
+    if (-not $item.PSIsContainer -or
+        ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "State path is not a regular directory: $Path"
+    }
+    $acl = Get-Acl -LiteralPath $Path
+    if (-not $acl.AreAccessRulesProtected -or
+        (Resolve-PrincipalSid ([string]$acl.Owner)) -ne $userSid) {
+        throw "State path inheritance or owner is invalid: $Path"
+    }
+    $dangerousRights = (
+        [Security.AccessControl.FileSystemRights]::WriteData -bor
+        [Security.AccessControl.FileSystemRights]::AppendData -bor
+        [Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor
+        [Security.AccessControl.FileSystemRights]::WriteAttributes -bor
+        [Security.AccessControl.FileSystemRights]::Delete -bor
+        [Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+        [Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+        [Security.AccessControl.FileSystemRights]::TakeOwnership
+    )
+    foreach ($rule in @($acl.Access)) {
+        if ($rule.AccessControlType -ne 'Allow' -or
+            -not ($rule.FileSystemRights -band $dangerousRights)) { continue }
+        $sid = $rule.IdentityReference.Translate(
+            [Security.Principal.SecurityIdentifier]).Value
+        if ($sid -notin $allowedWriteSids) {
+            throw "State path grants mutation rights to an unexpected principal: $Path"
+        }
+    }
+    foreach ($requiredSid in $allowedWriteSids) {
+        $fullControl = @($acl.Access | Where-Object {
+            $_.AccessControlType -eq 'Allow' -and
+            $_.IdentityReference.Translate(
+                [Security.Principal.SecurityIdentifier]).Value -eq $requiredSid -and
+            ($_.FileSystemRights -band
+                [Security.AccessControl.FileSystemRights]::FullControl) -eq
+                [Security.AccessControl.FileSystemRights]::FullControl
+        })
+        if ($fullControl.Count -eq 0) {
+            throw "State path is missing a required full-control principal: $Path"
+        }
+    }
+}
+
 function Get-ControlAgentProcessProbe {
     try {
         $processes = @(Get-CimInstance Win32_Process `
@@ -141,7 +227,7 @@ function Get-ControlAgentProcessProbe {
 }
 
 function Assert-TaskDefinition($Task, [string]$ExpectedPrincipalSid) {
-    if (-not $Task -or $Task.Principal.RunLevel.ToString() -ne 'Highest' -or
+    if (-not $Task -or $Task.Principal.RunLevel.ToString() -ne 'Limited' -or
         $Task.Principal.LogonType.ToString() -ne 'Interactive' -or
         @($Task.Actions).Count -ne 1) {
         throw 'HOGP control-agent task definition is invalid'
@@ -177,8 +263,12 @@ function Assert-InstallationIntegrity {
         throw 'HOGP control-agent installation manifest is missing'
     }
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
-    if ($manifest.schema -ne 'mousse-hogp-control-install-v1' -or
+    if ($manifest.schema -ne 'mousse-hogp-control-install-v2' -or
         $manifest.contract -ne $contract -or
+        $manifest.task_run_level -ne 'Limited' -or
+        -not [IO.Path]::GetFullPath([string]$manifest.state_path).Equals(
+            [IO.Path]::GetFullPath($statePath),
+            [StringComparison]::OrdinalIgnoreCase) -or
         -not (Test-Path -LiteralPath $executablePath -PathType Leaf) -or
         -not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
         throw 'HOGP control-agent installation manifest is invalid'
@@ -192,6 +282,8 @@ function Assert-InstallationIntegrity {
     if (-not $manifest.principal_sid) {
         throw 'HOGP control-agent installation principal is missing'
     }
+    Assert-ReadAccessRule $configDirectory ([string]$manifest.principal_sid)
+    Assert-UserStateDirectory $stateDirectory ([string]$manifest.principal_sid)
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
     Assert-TaskDefinition $task ([string]$manifest.principal_sid)
 }
@@ -261,6 +353,10 @@ switch ($Action) {
             throw 'Installation source hash mismatch'
         }
         $candidateConfig = Get-Content -Raw -LiteralPath $SourceConfigPath | ConvertFrom-Json
+        if ($candidateConfig.AllowAdapterRestart -or
+            $candidateConfig.AllowEndpointRestart) {
+            throw 'PnP recovery requires a separate privileged helper and is not installed'
+        }
         if (-not $candidateConfig.StatePath -or
             -not [IO.Path]::GetFullPath([string]$candidateConfig.StatePath).Equals(
                 [IO.Path]::GetFullPath($statePath), [StringComparison]::OrdinalIgnoreCase)) {
@@ -279,12 +375,17 @@ switch ($Action) {
             $state | ConvertTo-Json -Depth 5
             break
         }
+        $userIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
         New-Item -ItemType Directory -Force -Path $installDirectory | Out-Null
         New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null
+        New-Item -ItemType Directory -Force -Path $stateDirectory | Out-Null
         Set-ProtectedDirectoryAcl $installDirectory -AllowUsersRead
-        Set-ProtectedDirectoryAcl $configDirectory
+        Set-ProtectedDirectoryAcl $configDirectory `
+            -ReadPrincipalSid $userIdentity.User.Value
+        Set-UserStateDirectoryAcl $stateDirectory $userIdentity.User.Value
         Assert-ProtectedDirectory $installDirectory
         Assert-ProtectedDirectory $configDirectory
+        Assert-UserStateDirectory $stateDirectory $userIdentity.User.Value
         $temporaryExe = Join-Path $installDirectory 'HogpControlAgent.exe.new'
         $temporaryConfig = Join-Path $configDirectory 'hogp-control-agent.json.new'
         Remove-Item -LiteralPath $temporaryExe -Force -ErrorAction SilentlyContinue
@@ -299,13 +400,14 @@ switch ($Action) {
         }
         Move-Item -LiteralPath $temporaryExe -Destination $executablePath
         Move-Item -LiteralPath $temporaryConfig -Destination $configPath
-        $userIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
         $manifest = [ordered]@{
-            schema = 'mousse-hogp-control-install-v1'
+            schema = 'mousse-hogp-control-install-v2'
             contract = $contract
             executable_sha256 = $expectedExe
             config_sha256 = $expectedConfig
             principal_sid = $userIdentity.User.Value
+            task_run_level = 'Limited'
+            state_path = [IO.Path]::GetFullPath($statePath)
         }
         $manifest | ConvertTo-Json | Set-Content -LiteralPath $manifestPath -Encoding UTF8
         $arguments = '--config "{0}"' -f $configPath
@@ -313,7 +415,7 @@ switch ($Action) {
             -Argument $arguments -WorkingDirectory $installDirectory
         $userId = $userIdentity.Name
         $principal = New-ScheduledTaskPrincipal -UserId $userId `
-            -LogonType Interactive -RunLevel Highest
+            -LogonType Interactive -RunLevel Limited
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
         $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
             -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) `
@@ -339,6 +441,15 @@ switch ($Action) {
                     $statePath, $manifestPath
                 )) {
                     Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+                }
+                foreach ($directory in @(
+                    $installDirectory, $configDirectory, $stateDirectory
+                )) {
+                    if ((Test-Path -LiteralPath $directory -PathType Container) -and
+                        @(Get-ChildItem -LiteralPath $directory -Force).Count -eq 0) {
+                        Remove-Item -LiteralPath $directory -Force `
+                            -ErrorAction SilentlyContinue
+                    }
                 }
             }
         }
@@ -368,7 +479,9 @@ switch ($Action) {
             Wait-ControlAgentProcess 0
             Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
         }
-        foreach ($path in @($executablePath, $configPath, $statePath, $manifestPath)) {
+        foreach ($path in @(
+            $executablePath, $configPath, $statePath, $legacyStatePath, $manifestPath
+        )) {
             if (Test-Path -LiteralPath $path -PathType Leaf) {
                 Remove-Item -LiteralPath $path -Force
             }
@@ -378,6 +491,10 @@ switch ($Action) {
                 @(Get-ChildItem -LiteralPath $directory -Force).Count -eq 0) {
                 Remove-Item -LiteralPath $directory -Force
             }
+        }
+        if ((Test-Path -LiteralPath $stateDirectory -PathType Container) -and
+            @(Get-ChildItem -LiteralPath $stateDirectory -Force).Count -eq 0) {
+            Remove-Item -LiteralPath $stateDirectory -Force
         }
         Get-ControlAgentState | ConvertTo-Json -Depth 5
     }

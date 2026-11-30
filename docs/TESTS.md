@@ -89,8 +89,10 @@ une erreur du canal moteur autorise une reprise, avec temporisation observable.
 
 `tests/unit/test_hogp_control.py` vérifie la liaison aux identités enrôlées, la
 génération du provider, l'unicité et l'expiration des commandes, les
-acquittements, l'absence de commande sans élévation et le refus fail-closed si
-le statut transport est indisponible. La grâce et le cooldown suivent une
+acquittements et le refus fail-closed si le statut transport est indisponible.
+Le probe GATT reste autorisable depuis un rapport non élevé, tandis que les
+deux commandes PnP y restent interdites.
+La grâce et le cooldown suivent une
 horloge monotone ; `not_required` prouve qu'une reprise devenue inutile n'est
 ni exécutée ni rejouée. L'écho d'un acquittement survit à la rotation ou au
 redémarrage backend ; un acquittement sans correspondance ne supprime jamais
@@ -113,7 +115,7 @@ l'effacement des secrets lorsque la composition échoue ou que le serveur ferme.
 `tests/contract/test_hogp_control_agent_contract.py` n'autorise au runtime cible
 qu'un probe GATT HID ponctuel, borné et libéré. Il interdit `GattSession`,
 `MaintainConnection`, le pairage et l'injection, exige les quatre empreintes PnP/AEP,
-le binaire `pnputil` système exact et une tâche distincte `RunLevel=Highest`.
+le binaire `pnputil` système exact et une tâche distincte `RunLevel=Limited`.
 Il impose aussi une énumération AEP limitée par le sélecteur Windows des seuls
 périphériques BLE appairés, bornée à 30 secondes. Cette contrainte couvre la
 régression matérielle où l'énumération BLE générale dépassait dix secondes sur
@@ -128,9 +130,11 @@ toute cause libre ou associée à un acquittement autre que `failed`.
 Le profil `build` compile ce runtime séparément ; aucun test logiciel ne lance
 de commande PnP ou Bluetooth réelle.
 Le contrat exige aussi l'inspection d'identités sans identifiant brut, l'état
-atomique anti-rejeu, le verrou mono-instance, l'installation sous répertoires
-protégés, les empreintes attendues et l'absence de binaire élevé sous
-`LOCALAPPDATA`. Le rôle matériel `USB`/`PCI`, le déclencheur `AtLogOn`, le SID,
+atomique anti-rejeu, le verrou mono-instance, l'installation du binaire et de
+la configuration sous répertoires protégés, les empreintes attendues et l'état
+utilisateur distinct sous `LOCALAPPDATA`. Il impose la tâche limitée et le refus
+d'installer une configuration activant une reprise PnP sans helper privilégié
+séparé. Le rôle matériel `USB`/`PCI`, le déclencheur `AtLogOn`, le SID,
 le type `Interactive`, le répertoire de travail, l'écho exact des acquittements
 et l'absence de droit de mutation ACL pour tout principal inattendu sont
 verrouillés. Le contrat interdit les masques ACL agrégés qui classeraient

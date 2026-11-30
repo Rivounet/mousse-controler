@@ -528,3 +528,34 @@ reste une opération administrative explicite. Après elle, la tâche élevée d
 enregistrée assure démarrage et récupération, tandis que le bail, les statuts et
 les commandes d'exploitation sont gérés sans élévation. L'UAC n'est ni désactivé
 ni contourné et aucun droit général n'est accordé au compte utilisateur.
+
+## D-084 — Séparer le probe GATT de la frontière PnP (30 novembre 2026)
+
+**Contre-preuve matérielle :** au SHA `03aed587…`, le budget global de 120
+secondes n'a pas expiré. La tâche élevée a acquitté immédiatement
+`hid_service_probe_failed`, alors que le même AEP avait été ouvert avec succès
+par le Connect ponctuel non élevé et que Windows s'était ensuite abonné. Le
+problème n'était donc pas le seul délai. Conserver le client GATT dans le
+runtime `Highest` contredisait le contexte matériel qui fonctionne.
+
+**Décision :** `HogpControlAgent` devient une tâche interactive
+`RunLevel=Limited`. Le backend peut lui adresser `probe_hid_service` sans exiger
+`elevated=true`; les commandes de redémarrage adaptateur/endpoint conservent
+cette exigence. L'installateur de qualification refuse désormais toute
+configuration activant ces reprises PnP tant qu'un helper privilégié séparé,
+plus étroit et explicitement qualifié n'existe pas. Pour le chantier courant,
+les deux politiques PnP restent `false`.
+
+Le binaire et la configuration demeurent protégés sous `Program Files` et
+`ProgramData`. Le SID de la tâche obtient seulement la lecture de la
+configuration DPAPI. L'état mutable anti-rejeu est déplacé sous `LOCALAPPDATA`,
+dans un répertoire non hérité possédé par ce SID et modifiable uniquement par
+lui, `SYSTEM` et Administrators. Le manifeste v2 lie le SID, le niveau limité,
+les empreintes et ce chemin d'état.
+
+**Conséquence :** une dernière installation administrative reste nécessaire
+pour changer la définition de tâche et les ACL. Après ce provisioning, le
+probe, les statuts, les démarrages, les baux et la récupération courante ne
+demandent aucune UAC. D-082 et D-083 restent valides pour le caractère ponctuel
+du probe, les identités, les bornes et l'observabilité, mais leur affirmation
+d'une tâche applicative persistante `Highest` est remplacée par cette décision.
