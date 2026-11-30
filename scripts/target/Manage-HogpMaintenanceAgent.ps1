@@ -153,6 +153,17 @@ function Set-MaintenanceTaskSddl([string]$UserSid) {
     $task.SetSecurityDescriptor($sddl, $TASK_DONT_ADD_PRINCIPAL_ACE)
 }
 
+function Get-CanonicalMaintenanceTaskAccessMask(
+        [int]$AccessMask, [string]$AceSid, [string]$UserSid) {
+    $genericReadExecute = -1610612736 # 0xA0000000 (GR | GX)
+    $fileReadExecute = 1179817 # 0x001200A9 after Task Scheduler task-file mapping
+    if ($AceSid -ceq $UserSid -and
+        $AccessMask -in @($genericReadExecute, $fileReadExecute)) {
+        return $fileReadExecute
+    }
+    return $AccessMask
+}
+
 function Assert-MaintenanceTaskSecurityDescriptor([string]$Sddl, [string]$UserSid) {
     $actual = [Security.AccessControl.RawSecurityDescriptor]::new($Sddl)
     $expected = [Security.AccessControl.RawSecurityDescriptor]::new(
@@ -177,9 +188,15 @@ function Assert-MaintenanceTaskSecurityDescriptor([string]$Sddl, [string]$UserSi
         }
         $sid = $ace.SecurityIdentifier.Value
         $expectedAce = $expectedAces[$sid]
+        $actualMask = Get-CanonicalMaintenanceTaskAccessMask `
+            ([int]$ace.AccessMask) $sid $UserSid
+        $expectedMask = if ($null -ne $expectedAce) {
+            Get-CanonicalMaintenanceTaskAccessMask `
+                ([int]$expectedAce.AccessMask) $sid $UserSid
+        } else { $null }
         if ($null -eq $expectedAce -or $ace.AceType -ne $expectedAce.AceType -or
             $ace.AceFlags -ne $expectedAce.AceFlags -or
-            $ace.AccessMask -ne $expectedAce.AccessMask) {
+            $actualMask -ne $expectedMask) {
             throw 'Maintenance task DACL contains an unexpected or duplicate ACE'
         }
         $expectedAces.Remove($sid)

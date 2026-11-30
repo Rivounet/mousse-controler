@@ -84,6 +84,7 @@ class HogpMaintenanceContractTests(unittest.TestCase):
             "SetSecurityDescriptor($sddl, $TASK_DONT_ADD_PRINCIPAL_ACE)", source
         )
         self.assertIn("Assert-MaintenanceTaskSecurityDescriptor", source)
+        self.assertIn("0x001200A9 after Task Scheduler task-file mapping", source)
         self.assertNotIn("SetSecurityDescriptor($sddl, 0)", source)
         self.assertIn("Assert-MaintenanceTask", source)
         self.assertIn("ExecutionTimeLimit (New-TimeSpan -Minutes 5)", source)
@@ -138,8 +139,13 @@ class HogpMaintenanceContractTests(unittest.TestCase):
             evidence = json.loads(completed.stdout)
             self.assertEqual(evidence["exact"], "accepted")
             self.assertEqual(evidence["reordered_allow_aces"], "accepted")
+            self.assertEqual(evidence["task_scheduler_mapped"], "accepted")
             for name, outcome in evidence.items():
-                if name not in {"exact", "reordered_allow_aces"}:
+                if name not in {
+                    "exact",
+                    "reordered_allow_aces",
+                    "task_scheduler_mapped",
+                }:
                     self.assertEqual(outcome, "rejected", name)
 
     def test_alias_registry_refuses_role_and_hostname_confusion(self) -> None:

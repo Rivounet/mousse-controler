@@ -10,6 +10,7 @@ if ($parseErrors.Count -ne 0) { throw 'Maintenance manager has parse errors' }
 
 # Load only the pure ACL functions. The CLI and Task Scheduler calls are never executed.
 foreach ($name in @('Get-ExpectedMaintenanceTaskSddl',
+        'Get-CanonicalMaintenanceTaskAccessMask',
         'Assert-MaintenanceTaskSecurityDescriptor')) {
     $definition = $ast.Find({
         param($node)
@@ -30,6 +31,10 @@ Assert-MaintenanceTaskSecurityDescriptor $exact $userSid
 $evidence.exact = 'accepted'
 Assert-MaintenanceTaskSecurityDescriptor "O:BAG:SYD:P$userAce$adminAce$systemAce" $userSid
 $evidence.reordered_allow_aces = 'accepted'
+$mappedUserAce = "(A;;0x1200a9;;;$userSid)"
+Assert-MaintenanceTaskSecurityDescriptor `
+    $exact.Replace($userAce, $mappedUserAce) $userSid
+$evidence.task_scheduler_mapped = 'accepted'
 
 $invalid = [ordered]@{
     duplicate_principal = "$exact(A;;FR;;;$userSid)"
