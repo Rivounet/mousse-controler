@@ -47,9 +47,11 @@ function Assert-ExactKeys($Value, [string[]]$Expected, [string]$Name) {
 }
 
 function Replace-FileAtomicNoBackup([string]$Source, [string]$Destination) {
-    $discard = "$Destination.discard.$([Guid]::NewGuid().ToString('N'))"
+    $destinationFull = [IO.Path]::GetFullPath($Destination)
+    $discard = Join-Path ([IO.Path]::GetDirectoryName($destinationFull)) `
+        ('.discard.' + [Guid]::NewGuid().ToString('N'))
     try {
-        [IO.File]::Replace($Source, $Destination, $discard)
+        [IO.File]::Replace([IO.Path]::GetFullPath($Source), $destinationFull, $discard)
     } finally {
         Remove-Item -LiteralPath $discard -Force -ErrorAction SilentlyContinue
     }
@@ -104,6 +106,169 @@ function Wait-ScheduledTaskState([string]$Name, [string]$ExpectedState) {
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Expected task state $ExpectedState, observed $state"
+}
+
+function Invoke-MaintenancePhaseCheckpoint([string]$Stage) {
+    # Deliberately empty in production. The transaction harness overrides this
+    # protected-script seam to inject deterministic failures after each phase.
+}
+
+function Assert-MaintenanceTriplet(
+        [string]$ControlExecutablePath,
+        [string]$InstallManifestPath,
+        [string]$StatePath,
+        [string]$ExpectedContract,
+        [string]$ExpectedConfigSha256) {
+    $executableHash = Get-Sha256File $ControlExecutablePath
+    $manifest = Get-Content -Raw -LiteralPath $InstallManifestPath | ConvertFrom-Json
+    $state = Get-Content -Raw -LiteralPath $StatePath | ConvertFrom-Json
+    Assert-ExactKeys $state @(
+        'schema', 'last_sequence', 'last_git_sha', 'last_executable_sha256'
+    ) 'Maintenance state'
+    try {
+        $sequence = [Convert]::ToInt64(
+            $state.last_sequence, [Globalization.CultureInfo]::InvariantCulture)
+    } catch { throw 'Maintenance state sequence is invalid' }
+    $stateHash = Normalize-Sha256 `
+        ([string]$state.last_executable_sha256) 'state executable hash'
+    $manifestHash = Normalize-Sha256 `
+        ([string]$manifest.executable_sha256) 'manifest executable hash'
+    $manifestConfigHash = Normalize-Sha256 `
+        ([string]$manifest.config_sha256) 'manifest config hash'
+    if ($state.schema -cne 'mousse-hogp-maintenance-state-v1' -or
+        $manifest.schema -cne 'mousse-hogp-control-install-v2' -or
+        $manifest.contract -cne $ExpectedContract -or
+        $manifestConfigHash -cne $ExpectedConfigSha256 -or
+        $stateHash -cne $executableHash -or
+        $manifestHash -cne $executableHash) {
+        throw 'Protected control installation triplet is inconsistent'
+    }
+    $manifestSequence = $manifest.PSObject.Properties['maintenance_sequence']
+    $manifestGitSha = $manifest.PSObject.Properties['git_sha']
+    if ($sequence -eq 0) {
+        if ($null -ne $state.last_git_sha -or
+            ($null -ne $manifestSequence -and [long]$manifestSequence.Value -ne 0) -or
+            ($null -ne $manifestGitSha -and $null -ne $manifestGitSha.Value)) {
+            throw 'Initial maintenance triplet metadata is inconsistent'
+        }
+    } elseif ($null -eq $manifestSequence -or $null -eq $manifestGitSha -or
+        [long]$manifestSequence.Value -ne $sequence -or
+        [string]$manifestGitSha.Value -cne [string]$state.last_git_sha) {
+        throw 'Maintenance triplet sequence metadata is inconsistent'
+    }
+}
+
+function Invoke-MaintenanceTransaction(
+        $Config,
+        [string]$ControlExecutablePath,
+        [string]$InstallManifestPath,
+        [string]$StatePath,
+        [string]$TemporaryExecutablePath,
+        [string]$BackupExecutablePath,
+        [string]$TemporaryManifestPath,
+        [string]$BackupManifestPath,
+        $NextState,
+        [string]$RequestExecutableSha256,
+        [string]$RequestConfigSha256,
+        $Result) {
+    $executableReplaced = $false
+    $manifestReplaced = $false
+    $stage = 'control_stop'
+    try {
+        Invoke-ScheduledTask End ([string]$Config.control_task_name)
+        Wait-ControlProcess $ControlExecutablePath 0
+        Wait-ScheduledTaskState ([string]$Config.control_task_name) 'Ready'
+        Invoke-MaintenancePhaseCheckpoint $stage
+        Remove-Item -LiteralPath $BackupExecutablePath, $BackupManifestPath `
+            -Force -ErrorAction SilentlyContinue
+
+        $stage = 'executable_replace'
+        [IO.File]::Replace(
+            $TemporaryExecutablePath, $ControlExecutablePath, $BackupExecutablePath)
+        $executableReplaced = $true
+        Invoke-MaintenancePhaseCheckpoint $stage
+
+        $stage = 'manifest_replace'
+        [IO.File]::Replace(
+            $TemporaryManifestPath, $InstallManifestPath, $BackupManifestPath)
+        $manifestReplaced = $true
+        if ((Get-Sha256File $ControlExecutablePath) -cne $RequestExecutableSha256) {
+            throw 'Installed executable hash mismatch after replacement'
+        }
+        Invoke-MaintenancePhaseCheckpoint $stage
+
+        $stage = 'control_restart'
+        Invoke-ScheduledTask Run ([string]$Config.control_task_name)
+        Wait-ControlProcess $ControlExecutablePath 1
+        Invoke-MaintenancePhaseCheckpoint $stage
+
+        $stage = 'state_persist'
+        Invoke-MaintenancePhaseCheckpoint $stage
+        Write-JsonAtomic $StatePath $NextState
+    } catch {
+        $updateError = $_
+        $Result.failure_stage = $stage
+        $Result.error_type = $updateError.Exception.GetType().Name
+        $rollbackErrors = [Collections.Generic.List[string]]::new()
+        try {
+            $controlState = (Get-ScheduledTask -TaskName $Config.control_task_name `
+                -ErrorAction Stop).State.ToString()
+            if ($controlState -ne 'Ready' -or
+                (Get-ControlProcessCount $ControlExecutablePath) -ne 0) {
+                Invoke-ScheduledTask End ([string]$Config.control_task_name)
+            }
+            Wait-ControlProcess $ControlExecutablePath 0
+            Wait-ScheduledTaskState ([string]$Config.control_task_name) 'Ready'
+        } catch { $rollbackErrors.Add('control_stop:' + $_.Exception.GetType().Name) }
+
+        if ($manifestReplaced) {
+            if (Test-Path -LiteralPath $BackupManifestPath -PathType Leaf) {
+                try {
+                    Invoke-MaintenancePhaseCheckpoint 'manifest_restore'
+                    Replace-FileAtomicNoBackup $BackupManifestPath $InstallManifestPath
+                }
+                catch { $rollbackErrors.Add('manifest_restore:' + $_.Exception.GetType().Name) }
+            } else { $rollbackErrors.Add('manifest_restore:MissingBackup') }
+        }
+        if ($executableReplaced) {
+            if (Test-Path -LiteralPath $BackupExecutablePath -PathType Leaf) {
+                try {
+                    Invoke-MaintenancePhaseCheckpoint 'executable_restore'
+                    Replace-FileAtomicNoBackup $BackupExecutablePath $ControlExecutablePath
+                }
+                catch { $rollbackErrors.Add('executable_restore:' + $_.Exception.GetType().Name) }
+            } else { $rollbackErrors.Add('executable_restore:MissingBackup') }
+        }
+
+        try {
+            Assert-MaintenanceTriplet `
+                $ControlExecutablePath $InstallManifestPath $StatePath `
+                ([string]$Config.contract) $RequestConfigSha256
+        } catch { $rollbackErrors.Add('triplet_verify:' + $_.Exception.GetType().Name) }
+
+        # Fail closed: an incomplete or unverified compensation must leave the
+        # control task stopped. It is never safe to run a mixed installation.
+        if ($rollbackErrors.Count -eq 0) {
+            try {
+                Invoke-ScheduledTask Run ([string]$Config.control_task_name)
+                Invoke-MaintenancePhaseCheckpoint 'rollback_restart'
+                Wait-ControlProcess $ControlExecutablePath 1
+            } catch {
+                $rollbackErrors.Add('control_restart:' + $_.Exception.GetType().Name)
+                try {
+                    Invoke-ScheduledTask End ([string]$Config.control_task_name)
+                    Wait-ControlProcess $ControlExecutablePath 0
+                    Wait-ScheduledTaskState ([string]$Config.control_task_name) 'Ready'
+                } catch {
+                    $rollbackErrors.Add(
+                        'fail_closed_stop:' + $_.Exception.GetType().Name)
+                }
+            }
+        }
+        $Result.rollback_errors = @($rollbackErrors)
+        $Result.rollback_performed = ($rollbackErrors.Count -eq 0)
+        throw $updateError
+    }
 }
 
 function Assert-ControlTask($Config) {
@@ -258,15 +423,9 @@ try {
         throw 'Maintenance request sequence is not the next authorized value'
     }
 
+    Assert-MaintenanceTriplet `
+        $controlExe $installManifest $statePath ([string]$config.contract) $requestConfigHash
     $manifest = Get-Content -Raw -LiteralPath $installManifest | ConvertFrom-Json
-    if ($manifest.schema -cne 'mousse-hogp-control-install-v2' -or
-        $manifest.contract -cne $config.contract -or
-        (Normalize-Sha256 ([string]$manifest.config_sha256) 'manifest config hash') -cne
-            $requestConfigHash -or
-        (Get-Sha256File $controlExe) -cne
-            (Normalize-Sha256 ([string]$manifest.executable_sha256) 'manifest executable hash')) {
-        throw 'Protected control installation is inconsistent'
-    }
 
     $result.sequence = $requestSequence
     $result.git_sha = $request.git_sha
@@ -290,65 +449,16 @@ try {
         -NotePropertyValue ([string]$request.git_sha) -Force
     $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $temporaryManifest -Encoding utf8
 
-    $exeReplaced = $false
-    $manifestReplaced = $false
     $nextState = [ordered]@{
         schema = 'mousse-hogp-maintenance-state-v1'
         last_sequence = $requestSequence
         last_git_sha = [string]$request.git_sha
         last_executable_sha256 = $requestExeHash
     }
-    try {
-        $stage = 'control_stop'
-        Invoke-ScheduledTask End ([string]$config.control_task_name)
-        Wait-ControlProcess $controlExe 0
-        Wait-ScheduledTaskState ([string]$config.control_task_name) 'Ready'
-        Remove-Item -LiteralPath $backupExe, $backupManifest `
-            -Force -ErrorAction SilentlyContinue
-        $stage = 'executable_replace'
-        [IO.File]::Replace($temporaryExe, $controlExe, $backupExe)
-        $exeReplaced = $true
-        $stage = 'manifest_replace'
-        [IO.File]::Replace($temporaryManifest, $installManifest, $backupManifest)
-        $manifestReplaced = $true
-        if ((Get-Sha256File $controlExe) -cne $requestExeHash) {
-            throw 'Installed executable hash mismatch after replacement'
-        }
-        $stage = 'control_restart'
-        Invoke-ScheduledTask Run ([string]$config.control_task_name)
-        Wait-ControlProcess $controlExe 1
-        $stage = 'state_persist'
-        Write-JsonAtomic $statePath $nextState
-    } catch {
-        $updateError = $_
-        $result.failure_stage = $stage
-        $result.error_type = $updateError.Exception.GetType().Name
-        $rollbackErrors = [Collections.Generic.List[string]]::new()
-        try {
-            $controlState = (Get-ScheduledTask -TaskName $config.control_task_name `
-                -ErrorAction Stop).State.ToString()
-            if ($controlState -ne 'Ready' -or (Get-ControlProcessCount $controlExe) -ne 0) {
-                Invoke-ScheduledTask End ([string]$config.control_task_name)
-            }
-            Wait-ControlProcess $controlExe 0
-            Wait-ScheduledTaskState ([string]$config.control_task_name) 'Ready'
-        } catch { $rollbackErrors.Add('control_stop:' + $_.Exception.GetType().Name) }
-        if ($manifestReplaced -and (Test-Path -LiteralPath $backupManifest -PathType Leaf)) {
-            try { Replace-FileAtomicNoBackup $backupManifest $installManifest }
-            catch { $rollbackErrors.Add('manifest_restore:' + $_.Exception.GetType().Name) }
-        }
-        if ($exeReplaced -and (Test-Path -LiteralPath $backupExe -PathType Leaf)) {
-            try { Replace-FileAtomicNoBackup $backupExe $controlExe }
-            catch { $rollbackErrors.Add('executable_restore:' + $_.Exception.GetType().Name) }
-        }
-        try {
-            Invoke-ScheduledTask Run ([string]$config.control_task_name)
-            Wait-ControlProcess $controlExe 1
-        } catch { $rollbackErrors.Add('control_restart:' + $_.Exception.GetType().Name) }
-        $result.rollback_errors = @($rollbackErrors)
-        $result.rollback_performed = ($rollbackErrors.Count -eq 0)
-        throw $updateError
-    }
+    Invoke-MaintenanceTransaction `
+        $config $controlExe $installManifest $statePath `
+        $temporaryExe $backupExe $temporaryManifest $backupManifest `
+        $nextState $requestExeHash $requestConfigHash $result
 
     $result.status = 'succeeded'
     $result.detail = 'signed_update_applied'

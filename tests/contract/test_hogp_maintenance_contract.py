@@ -51,6 +51,8 @@ class HogpMaintenanceContractTests(unittest.TestCase):
             "File]::Replace",
             "Replace-FileAtomicNoBackup",
             "Wait-ScheduledTaskState",
+            "Assert-MaintenanceTriplet",
+            "Invoke-MaintenanceTransaction",
             "rollback_performed",
             "failure_stage",
             "rollback_errors",
@@ -188,6 +190,40 @@ class HogpMaintenanceContractTests(unittest.TestCase):
                     "atomic_replace": "passed",
                     "json_replace": "passed",
                     "discard_files": 0,
+                },
+            )
+
+    def test_transaction_rolls_back_each_phase_and_fails_closed(self) -> None:
+        harness = (
+            ROOT / "tests" / "support" / "hogp_maintenance_transaction_harness.ps1"
+        )
+        for engine in powershell_engines():
+            completed = subprocess.run(
+                [
+                    engine,
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(harness),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(
+                completed.returncode, 0, completed.stderr or completed.stdout
+            )
+            self.assertEqual(
+                json.loads(completed.stdout),
+                {
+                    "successful_transaction": "passed",
+                    "injected_phases": 5,
+                    "verified_rollbacks": 5,
+                    "incomplete_rollbacks_stopped": 2,
                 },
             )
 
