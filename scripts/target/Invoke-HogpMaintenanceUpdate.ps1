@@ -46,12 +46,21 @@ function Assert-ExactKeys($Value, [string[]]$Expected, [string]$Name) {
     }
 }
 
+function Replace-FileAtomicNoBackup([string]$Source, [string]$Destination) {
+    $discard = "$Destination.discard.$([Guid]::NewGuid().ToString('N'))"
+    try {
+        [IO.File]::Replace($Source, $Destination, $discard)
+    } finally {
+        Remove-Item -LiteralPath $discard -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Write-JsonAtomic([string]$Path, $Value) {
     $temporary = "$Path.new.$([Guid]::NewGuid().ToString('N'))"
     try {
         $Value | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $temporary -Encoding utf8
         if (Test-Path -LiteralPath $Path -PathType Leaf) {
-            [IO.File]::Replace($temporary, $Path, $null)
+            Replace-FileAtomicNoBackup $temporary $Path
         } else {
             [IO.File]::Move($temporary, $Path)
         }
@@ -85,6 +94,16 @@ function Wait-ControlProcess([string]$ExecutablePath, [int]$ExpectedCount) {
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Expected $ExpectedCount control process, observed $count"
+}
+
+function Wait-ScheduledTaskState([string]$Name, [string]$ExpectedState) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+    do {
+        $state = (Get-ScheduledTask -TaskName $Name -ErrorAction Stop).State.ToString()
+        if ($state -eq $ExpectedState) { return }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Expected task state $ExpectedState, observed $state"
 }
 
 function Assert-ControlTask($Config) {
@@ -141,6 +160,9 @@ $result = [ordered]@{
     executable_sha256 = $null
     rollback_performed = $false
     detail = 'initialization_failed'
+    failure_stage = $null
+    error_type = $null
+    rollback_errors = @()
 }
 $auditRecord = $null
 $mutex = $null
@@ -249,6 +271,7 @@ try {
     $result.sequence = $requestSequence
     $result.git_sha = $request.git_sha
     $result.executable_sha256 = $requestExeHash
+    $stage = 'candidate_staging'
     $temporaryExe = "$controlExe.new"
     $backupExe = "$controlExe.previous"
     $temporaryManifest = "$installManifest.new"
@@ -267,9 +290,6 @@ try {
         -NotePropertyValue ([string]$request.git_sha) -Force
     $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $temporaryManifest -Encoding utf8
 
-    Invoke-ScheduledTask End ([string]$config.control_task_name)
-    Wait-ControlProcess $controlExe 0
-    Remove-Item -LiteralPath $backupExe, $backupManifest -Force -ErrorAction SilentlyContinue
     $exeReplaced = $false
     $manifestReplaced = $false
     $nextState = [ordered]@{
@@ -279,36 +299,62 @@ try {
         last_executable_sha256 = $requestExeHash
     }
     try {
+        $stage = 'control_stop'
+        Invoke-ScheduledTask End ([string]$config.control_task_name)
+        Wait-ControlProcess $controlExe 0
+        Wait-ScheduledTaskState ([string]$config.control_task_name) 'Ready'
+        Remove-Item -LiteralPath $backupExe, $backupManifest `
+            -Force -ErrorAction SilentlyContinue
+        $stage = 'executable_replace'
         [IO.File]::Replace($temporaryExe, $controlExe, $backupExe)
         $exeReplaced = $true
+        $stage = 'manifest_replace'
         [IO.File]::Replace($temporaryManifest, $installManifest, $backupManifest)
         $manifestReplaced = $true
         if ((Get-Sha256File $controlExe) -cne $requestExeHash) {
             throw 'Installed executable hash mismatch after replacement'
         }
+        $stage = 'control_restart'
         Invoke-ScheduledTask Run ([string]$config.control_task_name)
         Wait-ControlProcess $controlExe 1
+        $stage = 'state_persist'
         Write-JsonAtomic $statePath $nextState
     } catch {
-        try { Invoke-ScheduledTask End ([string]$config.control_task_name) } catch { }
-        try { Wait-ControlProcess $controlExe 0 } catch { }
+        $updateError = $_
+        $result.failure_stage = $stage
+        $result.error_type = $updateError.Exception.GetType().Name
+        $rollbackErrors = [Collections.Generic.List[string]]::new()
+        try {
+            $controlState = (Get-ScheduledTask -TaskName $config.control_task_name `
+                -ErrorAction Stop).State.ToString()
+            if ($controlState -ne 'Ready' -or (Get-ControlProcessCount $controlExe) -ne 0) {
+                Invoke-ScheduledTask End ([string]$config.control_task_name)
+            }
+            Wait-ControlProcess $controlExe 0
+            Wait-ScheduledTaskState ([string]$config.control_task_name) 'Ready'
+        } catch { $rollbackErrors.Add('control_stop:' + $_.Exception.GetType().Name) }
         if ($manifestReplaced -and (Test-Path -LiteralPath $backupManifest -PathType Leaf)) {
-            [IO.File]::Replace($backupManifest, $installManifest, $null)
+            try { Replace-FileAtomicNoBackup $backupManifest $installManifest }
+            catch { $rollbackErrors.Add('manifest_restore:' + $_.Exception.GetType().Name) }
         }
         if ($exeReplaced -and (Test-Path -LiteralPath $backupExe -PathType Leaf)) {
-            [IO.File]::Replace($backupExe, $controlExe, $null)
+            try { Replace-FileAtomicNoBackup $backupExe $controlExe }
+            catch { $rollbackErrors.Add('executable_restore:' + $_.Exception.GetType().Name) }
         }
         try {
             Invoke-ScheduledTask Run ([string]$config.control_task_name)
             Wait-ControlProcess $controlExe 1
-            $result.rollback_performed = $true
-        } catch { }
-        throw
+        } catch { $rollbackErrors.Add('control_restart:' + $_.Exception.GetType().Name) }
+        $result.rollback_errors = @($rollbackErrors)
+        $result.rollback_performed = ($rollbackErrors.Count -eq 0)
+        throw $updateError
     }
 
     $result.status = 'succeeded'
     $result.detail = 'signed_update_applied'
 } catch {
+    if (-not $result.failure_stage) { $result.failure_stage = 'validation' }
+    if (-not $result.error_type) { $result.error_type = $_.Exception.GetType().Name }
     $result.detail = switch -Regex ($_.Exception.Message) {
         'signature' { 'signature_rejected'; break }
         'sequence' { 'sequence_rejected'; break }
@@ -334,6 +380,9 @@ try {
                 executable_sha256 = $result.executable_sha256
                 rollback_performed = $result.rollback_performed
                 detail = $result.detail
+                failure_stage = $result.failure_stage
+                error_type = $result.error_type
+                rollback_errors = @($result.rollback_errors)
             }
             Add-Content -LiteralPath $auditPath -Value ($auditRecord | ConvertTo-Json -Compress)
         }

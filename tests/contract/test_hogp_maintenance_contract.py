@@ -14,6 +14,24 @@ MANAGER = ROOT / "scripts" / "target" / "Manage-HogpMaintenanceAgent.ps1"
 RESOLVER = ROOT / "scripts" / "qualification" / "Resolve-QualificationHost.ps1"
 
 
+def powershell_engines() -> list[str]:
+    engines = [shutil.which("pwsh")]
+    if os.name == "nt":
+        engines.append(
+            str(
+                Path(os.environ["SystemRoot"])
+                / "System32"
+                / "WindowsPowerShell"
+                / "v1.0"
+                / "powershell.exe"
+            )
+        )
+    available = list(dict.fromkeys(value for value in engines if value))
+    if not available:
+        raise AssertionError("A PowerShell runtime is required")
+    return available
+
+
 class HogpMaintenanceContractTests(unittest.TestCase):
     def test_privileged_updater_accepts_only_signed_fixed_shape_requests(self) -> None:
         source = UPDATER.read_text(encoding="utf-8")
@@ -31,7 +49,11 @@ class HogpMaintenanceContractTests(unittest.TestCase):
             "target_id",
             "expected_computer_name",
             "File]::Replace",
+            "Replace-FileAtomicNoBackup",
+            "Wait-ScheduledTaskState",
             "rollback_performed",
+            "failure_stage",
+            "rollback_errors",
             "Global\\MousseControler.HogpMaintenance",
             "RunLevel.ToString() -ne 'Limited'",
         ):
@@ -44,6 +66,9 @@ class HogpMaintenanceContractTests(unittest.TestCase):
             "PairAsync",
             "UnpairAsync",
             "SendInput",
+            "File]::Replace($temporary, $Path, $null)",
+            "File]::Replace($backupManifest, $installManifest, $null)",
+            "File]::Replace($backupExe, $controlExe, $null)",
         ):
             self.assertNotIn(forbidden, source)
 
@@ -103,20 +128,7 @@ class HogpMaintenanceContractTests(unittest.TestCase):
 
     def test_exact_task_descriptor_rejects_added_or_dangerous_aces(self) -> None:
         harness = ROOT / "tests" / "support" / "hogp_maintenance_acl_harness.ps1"
-        engines = [shutil.which("pwsh")]
-        if os.name == "nt":
-            engines.append(
-                str(
-                    Path(os.environ["SystemRoot"])
-                    / "System32"
-                    / "WindowsPowerShell"
-                    / "v1.0"
-                    / "powershell.exe"
-                )
-            )
-        available_engines = list(dict.fromkeys(value for value in engines if value))
-        self.assertTrue(available_engines, "A PowerShell runtime is required")
-        for engine in available_engines:
+        for engine in powershell_engines():
             completed = subprocess.run(
                 [
                     engine,
@@ -147,6 +159,37 @@ class HogpMaintenanceContractTests(unittest.TestCase):
                     "task_scheduler_mapped",
                 }:
                     self.assertEqual(outcome, "rejected", name)
+
+    def test_atomic_replace_and_state_write_are_powershell_5_safe(self) -> None:
+        harness = ROOT / "tests" / "support" / "hogp_maintenance_atomic_harness.ps1"
+        for engine in powershell_engines():
+            completed = subprocess.run(
+                [
+                    engine,
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(harness),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(
+                completed.returncode, 0, completed.stderr or completed.stdout
+            )
+            self.assertEqual(
+                json.loads(completed.stdout),
+                {
+                    "atomic_replace": "passed",
+                    "json_replace": "passed",
+                    "discard_files": 0,
+                },
+            )
 
     def test_alias_registry_refuses_role_and_hostname_confusion(self) -> None:
         verified = datetime.now(timezone.utc).isoformat().replace("+00:00", "0+00:00")
