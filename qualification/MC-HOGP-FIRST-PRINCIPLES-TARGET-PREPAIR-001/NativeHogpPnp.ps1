@@ -25,13 +25,14 @@ function ConvertTo-NativeHogpPnpEvidence {
     $evidence = [ordered]@{
         source = 'windows_pnp_inventory'
         endpoint_match_count = $endpoints.Count
-        endpoint_pnp_id_sha256 = $null
+        endpoint_instance_id_sha256 = $null
         native_hid_present_healthy = $false
+        native_hogp_present_healthy = $false
         services = [ordered]@{ hid = @(); battery = @(); device_information = @() }
     }
     if ($endpoints.Count -ne 1) { return $evidence }
     $endpoint = $endpoints[0]
-    $evidence.endpoint_pnp_id_sha256 = Get-QualificationIdentityHash $endpoint.InstanceId
+    $evidence.endpoint_instance_id_sha256 = Get-QualificationIdentityHash $endpoint.InstanceId
     $peerContainer = Get-QualificationContainerHash $endpoint.ContainerId
     foreach ($node in $Nodes) {
         if ($node.InstanceId -notmatch '^BTHLEDEVICE\\\{0000(1812|180F|180A)-0000-1000-8000-00805F9B34FB\}(?:_|\\|$)') { continue }
@@ -42,7 +43,7 @@ function ConvertTo-NativeHogpPnpEvidence {
         if ($node.Parent -ine $endpoint.InstanceId -and
             (!$peerContainer -or $container -cne $peerContainer)) { continue }
         $evidence.services[$service] += [ordered]@{
-            pnp_id_sha256 = Get-QualificationIdentityHash $node.InstanceId
+            instance_id_sha256 = Get-QualificationIdentityHash $node.InstanceId
             status_ok = ($node.Status -eq 'OK')
             problem_code_zero = ($null -ne $node.ProblemCode -and $node.ProblemCode -eq 0)
             hid_class = ($node.Class -eq 'HIDClass')
@@ -56,6 +57,13 @@ function ConvertTo-NativeHogpPnpEvidence {
         $hid = $evidence.services.hid[0]
         $evidence.native_hid_present_healthy = $hid.status_ok -and $hid.problem_code_zero -and
             $hid.hid_class -and $hid.microsoft_driver -and $hid.native_le_hid_inf -and $hid.native_hid_service
+        if ($evidence.native_hid_present_healthy -and $evidence.services.battery.Count -eq 1 -and
+            $evidence.services.device_information.Count -eq 1) {
+            $battery = $evidence.services.battery[0]
+            $information = $evidence.services.device_information[0]
+            $evidence.native_hogp_present_healthy = $battery.status_ok -and
+                $battery.problem_code_zero -and $information.status_ok -and $information.problem_code_zero
+        }
     }
     return $evidence
 }

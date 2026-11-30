@@ -107,7 +107,22 @@ correction durable demandera une intervention elevee unique pour desactiver
 cette seule tache ou son seul declencheur `AtLogOn`, puis conserver sa definition
 pour le rollback.
 
+Le binaire cible refuse maintenant fail-closed toute tentative de pairage tant
+que cette tache est activee avec au moins un declencheur active, meme si son
+processus est arrete. La
+gate post-appairage exige egalement HID, Battery, Device Information et la lecture
+ponctuelle d'un PnP ID valide ; l'identifiant d'instance PnP Windows n'est plus
+presente comme une preuve du PnP ID GATT.
+
+Le mode cible sans radio `--inspect-pairing-task` a ensuite ete compile et execute
+sur `DESKTOP-NPIHO8K`. Il a observe `exists=true`, `task_enabled=true` et un
+declencheur active, puis calcule `BLOCKED` avant toute initialisation Bluetooth.
+Le correctif distant reconcilie applique egalement la garde avant le diagnostic
+GATT et ne conserve ni valeur ni empreinte du PnP ID.
+
 Preuve expurgee :
 [`evidence/target-task-acl-summary.json`](evidence/target-task-acl-summary.json).
+Preuve d'execution de la gate :
+[`evidence/target-pairing-task-gate-summary.json`](evidence/target-pairing-task-gate-summary.json).
 
 La fusion et toute activation de production restent hors perimetre.

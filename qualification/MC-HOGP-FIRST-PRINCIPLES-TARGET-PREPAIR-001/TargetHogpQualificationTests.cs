@@ -4,6 +4,18 @@ using Probe = TargetHogpQualification;
 
 internal static class TargetHogpQualificationTests
 {
+    private sealed class DisposableWitness : IDisposable
+    {
+        private readonly bool throwOnDispose;
+        internal bool Disposed;
+        internal DisposableWitness(bool throwOnDispose = false) { this.throwOnDispose = throwOnDispose; }
+        public void Dispose()
+        {
+            Disposed = true;
+            if (throwOnDispose) throw new InvalidOperationException("synthetic dispose failure");
+        }
+    }
+
     private static void Check(bool condition, string label)
     {
         if (!condition) throw new InvalidOperationException(label);
@@ -31,7 +43,71 @@ internal static class TargetHogpQualificationTests
             "arguments_invalid_or_approval_missing");
         Check(Probe.Mode(new[] { "--pair", digest, "--approve-interactive-pairing" }) == "pair" &&
             Probe.Mode(new[] { "--verify", digest }) == "verify" &&
-            Probe.Mode(new[] { "--observe" }) == "observe", "explicit operating modes");
+            Probe.Mode(new[] { "--observe" }) == "observe" &&
+            Probe.Mode(new[] { "--inspect-pairing-task" }) == "inspect_pairing_task", "explicit operating modes");
+        Check(Probe.IsValidPnpId(new byte[] { 1, 0x5E, 0x04, 1, 0, 2, 0 }) &&
+            Probe.IsValidPnpId(new byte[] { 2, 1, 0, 1, 0, 1, 0 }) &&
+            !Probe.IsValidPnpId(new byte[] { 0, 1, 0, 1, 0, 1, 0 }) &&
+            !Probe.IsValidPnpId(new byte[] { 1, 1, 0 }), "strict PnP ID shape");
+        Check(Probe.PersistentTaskBlocksPairing(true, true, true) &&
+            !Probe.PersistentTaskBlocksPairing(true, true, false) &&
+            !Probe.PersistentTaskBlocksPairing(true, false, true) &&
+            !Probe.PersistentTaskBlocksPairing(false, false, false), "persistent task gate");
+        Probe.RequireGattServiceCounts(1, 1, 1);
+        Refuses(() => Probe.RequireGattServiceCounts(0, 1, 1), "gatt_required_service_shape_unverified");
+        Refuses(() => Probe.RequireGattServiceCounts(1, 0, 1), "gatt_required_service_shape_unverified");
+        Refuses(() => Probe.RequireGattServiceCounts(1, 1, 0), "gatt_required_service_shape_unverified");
+        Func<TimeSpan, System.Threading.Tasks.Task> immediateDelay = ignored =>
+            System.Threading.Tasks.Task.CompletedTask;
+        var successProbe = new Probe.GattProbe(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), immediateDelay);
+        Check(successProbe.WaitTask(System.Threading.Tasks.Task.FromResult(7), () => { }) == 7 &&
+            successProbe.Released, "GATT probe success");
+
+        var startCalled = false;
+        var exhaustedBeforeStart = new Probe.GattProbe(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2),
+            immediateDelay, () => TimeSpan.FromSeconds(3));
+        Refuses(() => exhaustedBeforeStart.WaitTaskFactory(() =>
+        {
+            startCalled = true;
+            return System.Threading.Tasks.Task.FromResult(1);
+        }, () => { }), "gatt_diagnostic_timed_out");
+        Check(!startCalled && exhaustedBeforeStart.Released,
+            "exhausted budget refuses before starting a GATT operation");
+
+        var exhaustedAfterStart = new System.Threading.Tasks.TaskCompletionSource<DisposableWitness>();
+        var exhaustedWitness = new DisposableWitness();
+        var cancelCalled = false;
+        var exhaustedStartedProbe = new Probe.GattProbe(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(3),
+            immediateDelay, () => TimeSpan.FromSeconds(2));
+        Refuses(() => exhaustedStartedProbe.WaitTask(exhaustedAfterStart.Task, () =>
+        {
+            cancelCalled = true;
+            exhaustedAfterStart.SetResult(exhaustedWitness);
+        }, item => item.Dispose()), "gatt_diagnostic_timed_out");
+        Check(cancelCalled && exhaustedWitness.Disposed && exhaustedStartedProbe.Released,
+            "started operation with exhausted budget is cancelled and late result disposed");
+
+        var lateCompletion = new System.Threading.Tasks.TaskCompletionSource<DisposableWitness>();
+        var lateWitness = new DisposableWitness();
+        var lateProbe = new Probe.GattProbe(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), immediateDelay);
+        Refuses(() => lateProbe.WaitTask(lateCompletion.Task,
+            () => lateCompletion.SetResult(lateWitness), item => item.Dispose()), "gatt_diagnostic_timed_out");
+        Check(lateProbe.Released && lateWitness.Disposed, "late GATT result is disposed during cleanup");
+
+        var refusedCancellation = new System.Threading.Tasks.TaskCompletionSource<DisposableWitness>();
+        var refusedWitness = new DisposableWitness();
+        var refusedProbe = new Probe.GattProbe(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), immediateDelay);
+        Refuses(() => refusedProbe.WaitTask(refusedCancellation.Task,
+            () => { throw new InvalidOperationException("synthetic cancellation refusal"); },
+            item => item.Dispose()), "gatt_diagnostic_timed_out");
+        refusedCancellation.SetResult(refusedWitness);
+        Check(!refusedProbe.Released && refusedWitness.Disposed,
+            "cancellation refusal is fail-closed and late result is disposed");
+
+        var disposeProbe = new Probe.GattProbe(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1), immediateDelay);
+        var failingDispose = new DisposableWitness(true);
+        disposeProbe.Dispose(failingDispose);
+        Check(failingDispose.Disposed && !disposeProbe.Released, "dispose failure is fail-closed");
 
         var data = new Dictionary<string, Probe.Observation>();
         Refuses(() => Probe.SelectUnique(data), "advertisement_absent");

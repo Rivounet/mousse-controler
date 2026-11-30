@@ -21,12 +21,16 @@ BACKEND_ADVERTISEMENT_EVIDENCE = EVIDENCE.with_name(
     "backend-advertisement-summary.json"
 )
 TARGET_TASK_ACL_EVIDENCE = EVIDENCE.with_name("target-task-acl-summary.json")
+TARGET_PAIRING_TASK_GATE_EVIDENCE = EVIDENCE.with_name(
+    "target-pairing-task-gate-summary.json"
+)
 TARGET_EVIDENCE = (
     ROOT
     / "qualification"
     / "MC-HOGP-FIRST-PRINCIPLES-TARGET-PREPAIR-001"
     / "evidence"
 )
+TARGET_QUALIFICATION = TARGET_EVIDENCE.parent
 
 
 class HogpFirstPrinciplesContractTests(unittest.TestCase):
@@ -132,6 +136,71 @@ class HogpFirstPrinciplesContractTests(unittest.TestCase):
             serialized,
             r"[A-Za-z]:[\\/](?:Users|Program Files|Windows|ProgramData)[\\/]",
         )
+
+    def test_post_pair_gate_requires_complete_hogp_shape_and_real_pnp_id(self) -> None:
+        verifier = (TARGET_QUALIFICATION / "Verify-NativeHogpTarget.ps1").read_text(
+            encoding="utf-8"
+        )
+        pnp = (TARGET_QUALIFICATION / "NativeHogpPnp.ps1").read_text(
+            encoding="utf-8"
+        )
+        target = (TARGET_QUALIFICATION / "TargetHogpQualification.cs").read_text(
+            encoding="utf-8"
+        )
+        for required in (
+            "gatt_hid_service_count",
+            "gatt_battery_service_count",
+            "gatt_device_information_service_count",
+            "gatt_pnp_id_characteristic_count",
+            "gatt_pnp_id_valid",
+            "application_gatt_connection_released",
+        ):
+            self.assertIn(required, verifier)
+            self.assertIn(required, target)
+        self.assertIn("00002a50-0000-1000-8000-00805f9b34fb", target.lower())
+        self.assertIn("native_hogp_present_healthy", verifier)
+        self.assertIn("native_hogp_present_healthy", pnp)
+        self.assertNotIn("endpoint_pnp_id_sha256", pnp)
+        self.assertIn("endpoint_instance_id_sha256", pnp)
+        self.assertNotIn("gatt_pnp_id_sha256", target)
+        self.assertNotIn("gatt_pnp_id_vendor_source", target)
+        self.assertNotRegex(target, r"\bGattSession\b")
+        self.assertNotRegex(target, r"\bMaintainConnection\b")
+        verify_block = target[
+            target.index('if (mode == "verify")') : target.index('else if (mode == "observe")')
+        ]
+        self.assertLess(
+            verify_block.rindex("RequireNoCompetingClient();"),
+            verify_block.index("VerifyGattShape(endpoint, report);"),
+        )
+        self.assertGreater(
+            verify_block.rindex("RequireNoCompetingClient();"),
+            verify_block.index("SelectBond(args[1])"),
+        )
+
+    def test_pairing_refuses_enabled_persistent_control_task(self) -> None:
+        target = (TARGET_QUALIFICATION / "TargetHogpQualification.cs").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(
+            "MousseControler-MC-HOGP-NATIVE-OWNER-001-ControlAgent", target
+        )
+        self.assertIn("RequireNoPersistentCompetingTask();", target)
+        self.assertIn("persistent_competing_control_task", target)
+        self.assertIn('Type.GetTypeFromProgID("Schedule.Service", true)', target)
+        self.assertIn("if (exists)\n", target)
+        self.assertNotIn("if (exists && enabled)", target)
+        self.assertIn('args[0] == "--inspect-pairing-task"', target)
+        self.assertLess(
+            target.index('if (mode == "inspect_pairing_task")'),
+            target.index("BluetoothAdapter.GetDefaultAsync"),
+        )
+        evidence = json.loads(TARGET_PAIRING_TASK_GATE_EVIDENCE.read_text(encoding="utf-8"))
+        self.assertEqual(evidence["status"], "BLOCKED")
+        self.assertTrue(evidence["inspection"]["task_enabled"])
+        self.assertGreaterEqual(evidence["inspection"]["enabled_trigger_count"], 1)
+        self.assertTrue(evidence["inspection"]["completed_before_bluetooth_access"])
+        self.assertTrue(all(value == 0 for value in evidence["actions"].values()))
 
 
 if __name__ == "__main__":

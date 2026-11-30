@@ -1,0 +1,46 @@
+{
+  "schema": "native-hogp-target-pairing-task-gate-v1",
+  "status": "BLOCKED",
+  "target": "DESKTOP-NPIHO8K",
+  "observed_utc": "2026-11-30T20:16:52.6234620Z",
+  "source": {
+    "kind": "remote_isolated_qualification_candidate",
+    "commit": "e131fedb436f6a926a68f8f696abb318032fe5ae",
+    "worktree_clean": true
+  },
+  "binary": {
+    "sha256": "421357E13AD8DB635CB308B8EA960C7B87E90A02797CBC3263C745F0A4ADFB35",
+    "bytes": 26112,
+    "sdk": "10.0.26100.0"
+  },
+  "inspection": {
+    "exists": true,
+    "task_enabled": true,
+    "enabled_trigger_count": 1,
+    "verdict": "BLOCKED",
+    "completed_before_bluetooth_access": true
+  },
+  "checks": {
+    "build_main_warnaserror": "PASS",
+    "build_tests_warnaserror": "PASS",
+    "csharp_tests": "PASS",
+    "powershell7_tests": "PASS",
+    "powershell7_parse": "PASS_4_OF_4",
+    "powershell51_parse": "PASS_4_OF_4",
+    "guard_order": "PASS",
+    "pnp_id_fingerprint_absent": "PASS",
+    "real_com_inspection": "PASS",
+    "git_diff_check": "PASS",
+    "patch_reverse_check": "PASS"
+  },
+  "actions": {
+    "pair": 0,
+    "scan": 0,
+    "gatt": 0,
+    "hid": 0,
+    "uac": 0,
+    "task_change": 0,
+    "reboot": 0
+  },
+  "limit": "The real COM gate was exercised by the remote isolated candidate; the post-pair GATT diagnostic remains unexecuted."
+}
