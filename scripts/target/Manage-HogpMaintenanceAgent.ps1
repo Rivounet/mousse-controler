@@ -135,12 +135,58 @@ function Get-MaintenanceTaskSddl {
     return $service.GetFolder('\').GetTask($taskName).GetSecurityDescriptor(7)
 }
 
+function Get-ExpectedMaintenanceTaskSddl([string]$UserSid) {
+    $sid = [Security.Principal.SecurityIdentifier]::new($UserSid).Value
+    if ($sid -in @('S-1-5-18', 'S-1-5-32-544')) {
+        throw 'Maintenance task requires a distinct user SID'
+    }
+    return "O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$sid)"
+}
+
 function Set-MaintenanceTaskSddl([string]$UserSid) {
     $service = New-Object -ComObject Schedule.Service
     $service.Connect()
     $task = $service.GetFolder('\').GetTask($taskName)
-    $sddl = "O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$UserSid)"
-    $task.SetSecurityDescriptor($sddl, 0)
+    $sddl = Get-ExpectedMaintenanceTaskSddl $UserSid
+    # Prevent Task Scheduler from appending another ACE for the task principal.
+    $TASK_DONT_ADD_PRINCIPAL_ACE = 0x10
+    $task.SetSecurityDescriptor($sddl, $TASK_DONT_ADD_PRINCIPAL_ACE)
+}
+
+function Assert-MaintenanceTaskSecurityDescriptor([string]$Sddl, [string]$UserSid) {
+    $actual = [Security.AccessControl.RawSecurityDescriptor]::new($Sddl)
+    $expected = [Security.AccessControl.RawSecurityDescriptor]::new(
+        (Get-ExpectedMaintenanceTaskSddl $UserSid))
+    $requiredFlags = [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected -bor
+        [Security.AccessControl.ControlFlags]::DiscretionaryAclPresent
+    if (-not $expected.Owner.Equals($actual.Owner) -or
+        -not $expected.Group.Equals($actual.Group) -or
+        ($actual.ControlFlags -band $requiredFlags) -ne $requiredFlags -or
+        $null -eq $actual.DiscretionaryAcl -or
+        $actual.DiscretionaryAcl.Count -ne $expected.DiscretionaryAcl.Count) {
+        throw 'Maintenance task security descriptor has an unexpected owner, group or DACL'
+    }
+
+    $expectedAces = @{}
+    foreach ($ace in $expected.DiscretionaryAcl) {
+        $expectedAces[$ace.SecurityIdentifier.Value] = $ace
+    }
+    foreach ($ace in $actual.DiscretionaryAcl) {
+        if ($ace -isnot [Security.AccessControl.CommonAce] -or $ace.IsCallback) {
+            throw 'Maintenance task DACL contains an unexpected ACE class'
+        }
+        $sid = $ace.SecurityIdentifier.Value
+        $expectedAce = $expectedAces[$sid]
+        if ($null -eq $expectedAce -or $ace.AceType -ne $expectedAce.AceType -or
+            $ace.AceFlags -ne $expectedAce.AceFlags -or
+            $ace.AccessMask -ne $expectedAce.AccessMask) {
+            throw 'Maintenance task DACL contains an unexpected or duplicate ACE'
+        }
+        $expectedAces.Remove($sid)
+    }
+    if ($expectedAces.Count -ne 0) {
+        throw 'Maintenance task DACL is missing an expected ACE'
+    }
 }
 
 function Assert-MaintenanceTask([string]$UserSid) {
@@ -164,19 +210,7 @@ function Assert-MaintenanceTask([string]$UserSid) {
             [StringComparison]::OrdinalIgnoreCase)) {
         throw 'Maintenance task action is not fixed to the protected updater'
     }
-    $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new(
-        (Get-MaintenanceTaskSddl))
-    $userAces = @($descriptor.DiscretionaryAcl | Where-Object {
-        $_ -is [Security.AccessControl.KnownAce] -and
-        $_.SecurityIdentifier.Value -eq $UserSid -and
-        $_.AceType -eq [Security.AccessControl.AceType]::AccessAllowed
-    })
-    if ($userAces.Count -ne 1) { throw 'Maintenance task user ACE is missing or ambiguous' }
-    $dangerous = 0x500D0016 # generic write/all plus task change/delete/write-DAC/write-owner
-    if (($userAces[0].AccessMask -band $dangerous) -ne 0 -or
-        ($userAces[0].AccessMask -band 0x20000000) -eq 0) {
-        throw 'Maintenance task user ACE is not execute-only'
-    }
+    Assert-MaintenanceTaskSecurityDescriptor (Get-MaintenanceTaskSddl) $UserSid
 }
 
 function Get-MaintenanceStatus {

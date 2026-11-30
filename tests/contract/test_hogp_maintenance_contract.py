@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timezone
@@ -73,8 +75,16 @@ class HogpMaintenanceContractTests(unittest.TestCase):
                 script.read_text(encoding="utf-8"),
                 f"{script.name} must remain safe under caller StrictMode",
             )
-        self.assertIn("(A;;GRGX;;;$UserSid)", source)
-        self.assertIn("$dangerous = 0x500D0016", source)
+        self.assertIn(
+            "O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;$sid)", source
+        )
+        self.assertIn("$TASK_DONT_ADD_PRINCIPAL_ACE = 0x10", source)
+        self.assertIn("TASK_DONT_ADD_PRINCIPAL_ACE", source)
+        self.assertIn(
+            "SetSecurityDescriptor($sddl, $TASK_DONT_ADD_PRINCIPAL_ACE)", source
+        )
+        self.assertIn("Assert-MaintenanceTaskSecurityDescriptor", source)
+        self.assertNotIn("SetSecurityDescriptor($sddl, 0)", source)
         self.assertIn("Assert-MaintenanceTask", source)
         self.assertIn("ExecutionTimeLimit (New-TimeSpan -Minutes 5)", source)
         self.assertIn("Start-ScheduledTask -TaskName $taskName", source)
@@ -89,6 +99,48 @@ class HogpMaintenanceContractTests(unittest.TestCase):
         self.assertIn("profile -cne 'full-local'", signer)
         self.assertIn("summary.git.clean", signer)
         self.assertIn("hogp-control-agent-build.json", signer)
+
+    def test_exact_task_descriptor_rejects_added_or_dangerous_aces(self) -> None:
+        harness = ROOT / "tests" / "support" / "hogp_maintenance_acl_harness.ps1"
+        engines = [shutil.which("pwsh")]
+        if os.name == "nt":
+            engines.append(
+                str(
+                    Path(os.environ["SystemRoot"])
+                    / "System32"
+                    / "WindowsPowerShell"
+                    / "v1.0"
+                    / "powershell.exe"
+                )
+            )
+        available_engines = list(dict.fromkeys(value for value in engines if value))
+        self.assertTrue(available_engines, "A PowerShell runtime is required")
+        for engine in available_engines:
+            completed = subprocess.run(
+                [
+                    engine,
+                    "-NoLogo",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(harness),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            self.assertEqual(
+                completed.returncode, 0, completed.stderr or completed.stdout
+            )
+            evidence = json.loads(completed.stdout)
+            self.assertEqual(evidence["exact"], "accepted")
+            self.assertEqual(evidence["reordered_allow_aces"], "accepted")
+            for name, outcome in evidence.items():
+                if name not in {"exact", "reordered_allow_aces"}:
+                    self.assertEqual(outcome, "rejected", name)
 
     def test_alias_registry_refuses_role_and_hostname_confusion(self) -> None:
         verified = datetime.now(timezone.utc).isoformat().replace("+00:00", "0+00:00")
