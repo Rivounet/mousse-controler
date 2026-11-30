@@ -17,8 +17,8 @@
 
 - `MouseApplicationService` sépare les protocoles du métier ;
 - `OperationCoordinator` possède l'unique voie de commande locale ;
-- `PositionAgent --config` publie uniquement télémétrie et captures ; la
-  reconnexion HOGP est un mode et une tâche distincts ;
+- `PositionAgent --config` publie uniquement télémétrie et captures ; la pile
+  HID native Windows possède seule la connexion et la reconnexion HOGP ;
 - l'enrôlement Bluetooth est une opération atomique : annonce unique au nom
   exact, connectable et HID, résolution immédiate de cette adresse rotative,
   pairage standard chiffré, puis émission de l'identité AEP durable ;

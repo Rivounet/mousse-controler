@@ -7,31 +7,20 @@ SOURCE = ROOT / "src" / "position-agent" / "PositionAgent.cs"
 MANAGER = ROOT / "scripts" / "target" / "Manage-InteractivePositionAgent.ps1"
 
 
-class PositionAgentReconnectContractTests(unittest.TestCase):
-    def test_reconnect_uses_exact_paired_durable_aep_identity(self) -> None:
+class PositionAgentContractTests(unittest.TestCase):
+    def test_native_windows_hid_stack_is_the_only_hogp_client_owner(self) -> None:
         source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn("StringComparison.Ordinal", source)
-        self.assertIn("candidate.Pairing.IsPaired", source)
-        self.assertNotIn('System.Devices.Aep.IsPresent', source)
-        self.assertNotIn('System.Devices.Aep.DeviceAddress', source)
-        self.assertNotIn("HashDeviceAddress(candidate)", source)
-        self.assertIn("Hash(candidate.Id)", source)
-        self.assertIn("expectedPairedAepIdSha256", source)
-
-    def test_reconnect_opens_uncached_hid_service(self) -> None:
-        source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn("GattServiceUuids.HumanInterfaceDevice", source)
-        self.assertIn("BluetoothCacheMode.Uncached", source)
-        self.assertIn("result.Services.Count != 1", source)
-
-    def test_reconnect_keeps_a_maintained_gatt_session(self) -> None:
-        source = SOURCE.read_text(encoding="utf-8")
-        self.assertIn("candidateSession.CanMaintainConnection", source)
-        self.assertIn("candidateSession.MaintainConnection = true", source)
-        self.assertIn("current.MaintainConnection = false", source)
-        self.assertIn("catch { }", source)
-        self.assertIn("GattSessionStatus.Closed && current == GattSessionStatus.Active", source)
-        self.assertNotIn("device.ConnectionStatus != BluetoothConnectionStatus.Connected", source)
+        manager = MANAGER.read_text(encoding="utf-8")
+        for forbidden in (
+            "HogpReconnectMonitor",
+            "--hogp-reconnect",
+            "GattSession",
+            "MaintainConnection",
+            "BluetoothLEDevice",
+            "GetGattServicesForUuidAsync",
+        ):
+            self.assertNotIn(forbidden, source)
+            self.assertNotIn(forbidden, manager)
 
     def test_agent_has_no_input_injection_api(self) -> None:
         source = SOURCE.read_text(encoding="utf-8")
@@ -55,20 +44,17 @@ class PositionAgentReconnectContractTests(unittest.TestCase):
         self.assertIn("ServerCertificateValidationCallback = ValidateCertificate", source)
         self.assertIn("Interlocked.Increment(ref sequence)", source)
 
-    def test_interactive_manager_supports_reconnect_only_mode(self) -> None:
+    def test_interactive_manager_only_starts_position_telemetry(self) -> None:
         source = MANAGER.read_text(encoding="utf-8")
-        self.assertIn("HogpReconnect", source)
-        self.assertIn("--hogp-reconnect", source)
-        self.assertIn("HogpPairedAepIdSha256", source)
-        self.assertNotIn("HogpDeviceIdSha256", source)
+        self.assertIn("--config", source)
+        self.assertNotIn("HogpReconnect", source)
+        self.assertNotIn("HogpPairedAepIdSha256", source)
         self.assertIn("New-ScheduledTaskTrigger -AtLogOn", source)
 
     def test_position_telemetry_mode_does_not_start_hogp_reconnect(self) -> None:
         source = SOURCE.read_text(encoding="utf-8")
-        agent = source[source.index("internal sealed class Agent :"):
-                       source.index("internal static class Program")]
-        self.assertNotIn("HogpReconnectMonitor", agent)
-        self.assertNotIn("HogpDeviceName", agent)
+        self.assertNotIn("HogpReconnectMonitor", source)
+        self.assertNotIn("HogpDeviceName", source)
 
 
 if __name__ == "__main__":

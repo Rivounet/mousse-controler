@@ -1,0 +1,37 @@
+{
+  "schema": "mousse-hogp-first-principles-local-prepair-v1",
+  "captured_at": "2026-11-30",
+  "host": "MINI-PC-BACKEND",
+  "baseline_git_sha": "6b6de0caf2c354b9855922439c6449b272246161",
+  "production": {
+    "task_enabled": false,
+    "matching_process_count": 0,
+    "command_port_open": false
+  },
+  "adapter": {
+    "present": true,
+    "peripheral_role_supported": true,
+    "radio_state": "On"
+  },
+  "ephemeral_provider_probe": {
+    "advertising_called": false,
+    "hid_service": "Success",
+    "hid_information": "Success",
+    "report_map": "Success",
+    "hid_control_point": "Success",
+    "input_report": "Success",
+    "report_reference_descriptor": "Success",
+    "battery_service": "Success",
+    "device_information_service": "DisabledByPolicy"
+  },
+  "not_executed": [
+    "StartAdvertising",
+    "pairing",
+    "connection",
+    "notification",
+    "HID report",
+    "mouse action"
+  ],
+  "verdict": "READY_FOR_ADVERTISEMENT_GATE",
+  "open_gate": "The target must prove whether Windows exposes the reserved Device Information service and PnP ID to its native HOGP host."
+}

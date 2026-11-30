@@ -346,3 +346,25 @@ Windows prévue pour attendre indéfiniment et reprendre dès disponibilité.
 **Conséquence :** le cycle radio ne déclenche ni nouvel appairage ni boucle de
 découverte GATT. Les transitions `Closed` puis `Active` sont journalisées et la
 reprise `Active` constitue la preuve de reconnexion de la même session maintenue.
+
+## D-078 — Propriété native Windows du client HOGP (30 novembre 2026)
+
+**Décision :** D-077 est abandonnée pour le produit et la qualification. Après
+le provisioning ponctuel, la pile HID native Windows possède seule la connexion
+et la reconnexion HOGP. `PositionAgent` reste exclusivement un agent de
+télémétrie/capture et ne propose plus `--hogp-reconnect`. Aucune tâche
+applicative cible ne conserve de `BluetoothLEDevice`, de service HID ou de
+`GattSession` avec `MaintainConnection=true`.
+
+**Motif :** une session GATT applicative `Active` ne prouve ni le chargement du
+pilote HID Windows, ni l'abonnement du Report Host natif, ni la réception d'un
+rapport. Elle introduit en outre un second propriétaire de cycle de vie sur le
+service que Windows doit gérer comme périphérique d'entrée.
+
+**Conséquence :** l'outil d'enrôlement peut ouvrir ponctuellement l'endpoint et
+les services pour vérifier le bond et la forme GATT, puis libère toutes ses
+références. Les preuves autoritatives d'exploitation sont un noeud
+`BTHLEDEVICE` HID présent et sain avec le pilote Microsoft attendu, l'unique
+abonné observé côté provider et un effet HID borné mesuré indépendamment. La
+persistance est qualifiée par redémarrage/recréation sans nouvel appairage, pas
+par maintien artificiel d'une session applicative.

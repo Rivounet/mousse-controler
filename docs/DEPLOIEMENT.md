@@ -207,20 +207,23 @@ machine un bail via `scripts/qualification/Manage-QualificationLease.ps1` avec
 le même `run_id` et le même SHA. Les rôles `backend` et `target`, machines et
 `peer_host` doivent se correspondre exactement.
 
-Le pairage et la reconnexion refusent le nom seul, mais n'emploient pas la même
-identité. Une opération atomique de pairage observe une unique annonce au nom
+Le pairage et la qualification de la reconnexion refusent le nom seul. Une
+opération atomique de pairage observe une unique annonce au nom
 exact, `ConnectableUndirected` et HID `0x1812`, résout immédiatement cette même
 adresse avec `FromBluetoothAddressAsync`, puis appelle le `PairAsync(Encryption)`
 standard. L'empreinte radio n'est qu'un diagnostic de cette opération : elle ne
 doit jamais être réutilisée par une seconde commande, car l'adresse privée BLE
 peut tourner. Après preuve du chiffrement, le résultat publie le hachage de
-l'identifiant AEP de la paire persistante ; `Connect` et le moniteur de
-reconnexion exigent uniquement cette identité durable. Ni l'adresse ni
+l'identifiant AEP de la paire persistante. Les inspections ponctuelles exigent
+uniquement cette identité durable, puis libèrent toutes leurs ressources GATT
+avant la preuve HID. Ni l'adresse ni
 l'identifiant AEP bruts ne sont publiés. `IsConnectable` AEP reste diagnostique :
 les portes effectives sont la publicité brute, `IsPresent`, `CanPair`, le
-pairage chiffré et le service HID. L'agent de télémétrie ne gère plus la
-reconnexion HOGP. Le moteur backend exige de son côté exactement un abonné actif
-dont l'identité hachée est autorisée et emploie l'overload de notification ciblé.
+pairage chiffré, les services attendus et le noeud HID PnP natif. L'agent de
+télémétrie ne gère ni la connexion ni la reconnexion HOGP et aucune tache cible
+ne maintient de `GattSession`. Le moteur backend exige de son côté exactement un
+abonné actif dont l'identité hachée est autorisée et emploie l'overload de
+notification ciblé.
 
 `Start-InteractiveMouseQualification.ps1` refuse de démarrer la surface sûre si
 le bail cible ne correspond pas au run, au SHA et au backend. Le pilote matériel
