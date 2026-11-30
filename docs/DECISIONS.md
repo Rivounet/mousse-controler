@@ -600,4 +600,8 @@ Windows attendu, des rôles et des canaux identifiés avec leur état.
 `Resolve-QualificationHost.ps1` refuse les alias ambigus, la confusion de rôle,
 un nom Windows observé différent et un canal hors ligne. Aucun fallback implicite
 entre les deux machines n'est autorisé. Le dépôt conserve seulement un exemple
-expurgé du registre.
+expurgé du registre. La comparaison normalise la casse, les espaces périphériques
+et les variantes Unicode usuelles du tiret : le libellé humain
+`desktop‑npiho8k` résout donc l'identité canonique de `DESKTOP-NPIHO8K`, sans
+jamais pouvoir résoudre `MonOrdinateur`. Les identifiants canoniques, les noms
+Windows et les identifiants de canaux actifs sont uniques.

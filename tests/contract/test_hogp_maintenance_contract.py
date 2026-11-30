@@ -124,6 +124,40 @@ class HogpMaintenanceContractTests(unittest.TestCase):
             self.assertEqual(accepted.returncode, 0, accepted.stderr)
             self.assertEqual(json.loads(accepted.stdout)["canonical_id"], "qualification-target")
 
+            unicode_alias = subprocess.run(
+                [
+                    "pwsh", "-NoProfile", "-File", str(RESOLVER),
+                    "-RegistryPath", str(path),
+                    "-Alias", "desktop\u2011npiho8k",
+                    "-ExpectedRole", "hogp-qualification-target",
+                    "-ObservedComputerName", "desktop-npiho8k",
+                    "-RequiredChannel", "codex",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(unicode_alias.returncode, 0, unicode_alias.stderr)
+            self.assertEqual(
+                json.loads(unicode_alias.stdout)["normalized_alias"],
+                "DESKTOP-NPIHO8K",
+            )
+
+            canonical_alias = subprocess.run(
+                [
+                    "pwsh", "-NoProfile", "-File", str(RESOLVER),
+                    "-RegistryPath", str(path),
+                    "-Alias", "qualification-target",
+                    "-ExpectedRole", "hogp-qualification-target",
+                    "-ObservedComputerName", "DESKTOP-NPIHO8K",
+                    "-RequiredChannel", "codex",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(canonical_alias.returncode, 0, canonical_alias.stderr)
+
             for alias, role, observed, channel in (
                 ("MonOrdinateur", "hogp-qualification-target", "MONORDINATEUR", "delegation"),
                 ("DESKTOP-NPIHO8K", "hogp-qualification-target", "MONORDINATEUR", "codex"),
@@ -142,6 +176,24 @@ class HogpMaintenanceContractTests(unittest.TestCase):
                     check=False,
                 )
                 self.assertNotEqual(refused.returncode, 0)
+
+            ambiguous = json.loads(json.dumps(registry))
+            ambiguous["hosts"][1]["aliases"] = ["desktop\u2011npiho8k"]
+            path.write_text(json.dumps(ambiguous), encoding="utf-8")
+            refused_alias_collision = subprocess.run(
+                [
+                    "pwsh", "-NoProfile", "-File", str(RESOLVER),
+                    "-RegistryPath", str(path),
+                    "-Alias", "DESKTOP-NPIHO8K",
+                    "-ExpectedRole", "hogp-qualification-target",
+                    "-ObservedComputerName", "DESKTOP-NPIHO8K",
+                    "-RequiredChannel", "codex",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(refused_alias_collision.returncode, 0)
 
 
 if __name__ == "__main__":

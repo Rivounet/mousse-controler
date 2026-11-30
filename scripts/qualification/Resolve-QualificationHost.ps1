@@ -10,6 +10,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+function ConvertTo-NormalizedHostKey {
+    param([Parameter(Mandatory)][string]$Value)
+
+    $normalized = $Value.Trim().Normalize([Text.NormalizationForm]::FormKC)
+    foreach ($dash in @([char]0x2010, [char]0x2011, [char]0x2012,
+            [char]0x2013, [char]0x2014, [char]0x2212)) {
+        $normalized = $normalized.Replace($dash, [char]'-')
+    }
+    if (-not $normalized -or $normalized.Length -gt 128 -or
+        $normalized -match '[\x00-\x1f\x7f]') {
+        throw "Host identifier is empty or invalid: $Value"
+    }
+    return $normalized.ToUpperInvariant()
+}
+
 $registryFile = [IO.Path]::GetFullPath($RegistryPath)
 if (-not (Test-Path -LiteralPath $registryFile -PathType Leaf)) {
     throw "Host registry is missing: $registryFile"
@@ -20,7 +36,10 @@ if ($registry.schema -cne 'mousse-qualification-host-registry-v1' -or
     throw 'Host registry schema is invalid'
 }
 
-$seenAliases = @{}
+$seenKeys = @{}
+$seenCanonicalIds = @{}
+$seenComputerNames = @{}
+$seenActiveChannelIds = @{}
 foreach ($hostEntry in @($registry.hosts)) {
     $keys = @($hostEntry.PSObject.Properties.Name | Sort-Object)
     $expectedKeys = @(
@@ -32,18 +51,59 @@ foreach ($hostEntry in @($registry.hosts)) {
         @($hostEntry.aliases).Count -lt 1 -or @($hostEntry.roles).Count -lt 1) {
         throw 'Host registry entry is invalid'
     }
-    foreach ($entryAlias in @($hostEntry.aliases)) {
-        $normalized = ([string]$entryAlias).ToUpperInvariant()
-        if (-not $normalized -or $seenAliases.ContainsKey($normalized)) {
-            throw "Host alias is empty or ambiguous: $entryAlias"
+
+    $canonicalKey = ConvertTo-NormalizedHostKey ([string]$hostEntry.canonical_id)
+    $computerKey = ConvertTo-NormalizedHostKey ([string]$hostEntry.expected_computer_name)
+    if ($seenCanonicalIds.ContainsKey($canonicalKey)) {
+        throw "Canonical host id is ambiguous: $($hostEntry.canonical_id)"
+    }
+    if ($seenComputerNames.ContainsKey($computerKey)) {
+        throw "Expected computer name is ambiguous: $($hostEntry.expected_computer_name)"
+    }
+    $seenCanonicalIds[$canonicalKey] = $true
+    $seenComputerNames[$computerKey] = $true
+
+    $entryKeys = @(
+        [string]$hostEntry.canonical_id
+        [string]$hostEntry.expected_computer_name
+        @($hostEntry.aliases)
+    )
+    $seenEntryKeys = @{}
+    foreach ($entryKey in $entryKeys) {
+        $normalized = ConvertTo-NormalizedHostKey ([string]$entryKey)
+        if ($seenEntryKeys.ContainsKey($normalized)) { continue }
+        $seenEntryKeys[$normalized] = $true
+        if ($seenKeys.ContainsKey($normalized)) {
+            throw "Host alias is ambiguous: $entryKey"
         }
-        $seenAliases[$normalized] = $hostEntry
+        $seenKeys[$normalized] = $hostEntry
+    }
+
+    foreach ($channelProperty in @($hostEntry.channels.PSObject.Properties)) {
+        if ($channelProperty.Name -notin @('codex', 'delegation', 'desktop_commander')) {
+            throw "Unknown host channel: $($channelProperty.Name)"
+        }
+        $candidateChannel = $channelProperty.Value
+        $candidateStatus = [string]$candidateChannel.status
+        $candidateId = [string]$candidateChannel.id
+        if ($candidateStatus -notin @('connected', 'online', 'offline') -or
+            $candidateId -notmatch '^\S+$') {
+            throw "Host channel '$($channelProperty.Name)' is invalid"
+        }
+        if ($candidateStatus -in @('connected', 'online')) {
+            $activeIdKey = (ConvertTo-NormalizedHostKey $candidateId)
+            $activeIdKey = "$($channelProperty.Name):$activeIdKey"
+            if ($seenActiveChannelIds.ContainsKey($activeIdKey)) {
+                throw "Active host channel id is ambiguous: $candidateId"
+            }
+            $seenActiveChannelIds[$activeIdKey] = $true
+        }
     }
 }
 
-$lookup = $Alias.ToUpperInvariant()
-if (-not $seenAliases.ContainsKey($lookup)) { throw "Unknown host alias: $Alias" }
-$selected = $seenAliases[$lookup]
+$lookup = ConvertTo-NormalizedHostKey $Alias
+if (-not $seenKeys.ContainsKey($lookup)) { throw "Unknown host alias: $Alias" }
+$selected = $seenKeys[$lookup]
 if ($ExpectedRole -cnotin @($selected.roles)) {
     throw "Host alias '$Alias' is not authorized for role '$ExpectedRole'"
 }
@@ -78,6 +138,7 @@ if ($ageSeconds -lt -30 -or $ageSeconds -gt $MaxChannelAgeSeconds) {
 [ordered]@{
     schema = 'mousse-qualification-host-resolution-v1'
     requested_alias = $Alias
+    normalized_alias = $lookup
     canonical_id = $selected.canonical_id
     expected_computer_name = $selected.expected_computer_name
     role = $ExpectedRole
