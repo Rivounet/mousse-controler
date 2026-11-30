@@ -1,0 +1,47 @@
+{
+  "schema": "native-hogp-target-task-disable-attempt-v1",
+  "status": "BLOCKED",
+  "target": "DESKTOP-NPIHO8K",
+  "observed_utc": "2026-11-30T20:43:41.4339354Z",
+  "source": {
+    "commit": "e131fedb436f6a926a68f8f696abb318032fe5ae",
+    "worktree_clean": true,
+    "binary_sha256": "421357E13AD8DB635CB308B8EA960C7B87E90A02797CBC3263C745F0A4ADFB35",
+    "binary_bytes": 26112
+  },
+  "before": {
+    "exists": true,
+    "task_enabled": true,
+    "enabled_trigger_count": 1,
+    "running_instances": 0,
+    "verdict": "BLOCKED"
+  },
+  "attempt": {
+    "method": "standard_runas_schtasks_change_disable",
+    "uac_prompt_count": 1,
+    "elapsed_seconds": 122.86,
+    "elevated_process_returned": false,
+    "task_changed": false,
+    "retried": false
+  },
+  "after": {
+    "exists": true,
+    "task_enabled": true,
+    "enabled_trigger_count": 1,
+    "running_instances": 0,
+    "verdict": "BLOCKED"
+  },
+  "known_competing_processes_before": [],
+  "known_competing_processes_after": [],
+  "actions": {
+    "pair": 0,
+    "scan": 0,
+    "gatt": 0,
+    "hid": 0,
+    "uac": 1,
+    "task_change": 0,
+    "reboot": 0
+  },
+  "rollback_required": false,
+  "limit": "The UAC prompt closed without returning an elevated process; no system state changed."
+}

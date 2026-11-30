@@ -1,0 +1,23 @@
+{
+  "schema": "codex-collaboration-routing-v1",
+  "status": "BLOCKED_WITHOUT_ACTION",
+  "observed_utc": "2026-11-30T20:38:36.3676598Z",
+  "task_id": "D-20261130T203755Z-af17c572",
+  "requested_alias": "MonOrdinateur",
+  "resolved_remote_host": "MONORDINATEUR",
+  "required_remote_host": "DESKTOP-NPIHO8K",
+  "requires_human_authorization": false,
+  "artifacts": [],
+  "checks": {
+    "host_match": "FAIL",
+    "target_task_inspection": "NOT_RUN",
+    "target_task_change": "NOT_RUN",
+    "radio_action": "NOT_RUN",
+    "isolation": "PASS"
+  },
+  "integrity": {
+    "task_sha256": "39A2546B411FD4E978B76C34550F9E54A682B01C742EA0DCEE5D8DDC6B66576E",
+    "events_sha256": "AE93FEED1BF81EC10CADDA916A36F06077B100A61CD78F5C6C95E2FE3673396D"
+  },
+  "decision": "The result was not used for target qualification; the already bound host-specific Codex chat was used instead."
+}

@@ -77,7 +77,10 @@ Sources primaires : [HOGP 1.0](https://www.bluetooth.com/wp-content/uploads/File
 
 ## Verification logicielle courante
 
-- contrats HOGP, appairage, PositionAgent et MSIX : `37/37 PASS` ;
+- qualificateur logiciel officiel au commit `6dcc35c` : `362/362 PASS`, zero
+  echec, zero erreur, depot propre au depart ;
+- batterie restreinte HOGP : compilations C# `/warnaserror+`, executable de
+  tests, PowerShell 7 et Windows PowerShell 5.1, puis `25/25` contrats Python ;
 - compilation `PositionAgent.exe` : `PASS` ;
 - MSIX de qualification `1.0.0.2` : construit, signe, verifie et installe ;
 - publicite et observation cible : `PASS`, un candidat unique, zero abonne ;
@@ -124,5 +127,32 @@ Preuve expurgee :
 [`evidence/target-task-acl-summary.json`](evidence/target-task-acl-summary.json).
 Preuve d'execution de la gate :
 [`evidence/target-pairing-task-gate-summary.json`](evidence/target-pairing-task-gate-summary.json).
+
+Une unique elevation standard `RunAs` a ensuite ete demandee pour desactiver
+cette tache exacte. L'invite UAC s'est fermee apres `122,86 s` sans retourner de
+processus eleve. L'inventaire COM apres tentative prouve que la tache et son
+declencheur sont restes actives ; aucun changement, appairage, scan, GATT, HID
+ou redemarrage n'a eu lieu. Aucune seconde tentative automatique n'a ete faite.
+
+Preuve expurgee :
+[`evidence/target-task-disable-attempt-summary.json`](evidence/target-task-disable-attempt-summary.json).
+
+## Retour d'experience de collaboration distante
+
+Le delegateur contractuel appele avec l'alias `MonOrdinateur` a resolu l'hote
+`MONORDINATEUR`, et non la cible requise `DESKTOP-NPIHO8K`. Il s'est arrete
+avant toute inspection ou modification. Son resultat `blocked` n'a pas ete
+utilise comme preuve de qualification. Le suivi a repris dans le chat Codex
+deja lie explicitement au bon `hostId`, sans SSH ni SCP.
+
+Ce routage doit etre corrige avant de reutiliser la delegation generique : un
+alias humain ne suffit pas a prouver l'hote. Chaque mandat distant doit sceller
+le nom machine attendu, verifier cette precondition avant toute action, puis
+retourner l'hote effectivement observe. Les invites UAC doivent en outre etre
+coordonnees dans une fenetre utilisateur explicite ; leur simple lancement a
+distance ne constitue pas une autorisation obtenue.
+
+Preuve de routage :
+[`evidence/collaboration-routing-summary.json`](evidence/collaboration-routing-summary.json).
 
 La fusion et toute activation de production restent hors perimetre.
