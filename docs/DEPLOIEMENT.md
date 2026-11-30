@@ -327,6 +327,16 @@ le canal et le nom Windows observé. `DESKTOP-NPIHO8K` est la cible HOGP actuell
 `MonOrdinateur` est un hôte historique distinct. Le registre réel reste sous
 `runtime/` et aucun fallback implicite entre ces deux machines n'est autorisé.
 
+Le candidat HOGP est construit et qualifié une seule fois sur le backend. Une
+recompilation sur la cible ne constitue pas une preuve d'identité binaire si
+les empreintes du compilateur ou des références divergent. Pour un transfert
+de qualification, créer un jeton hexadécimal aléatoire dans un fichier local
+protégé, puis lancer `scripts/qualification/serve_hogp_candidate.py` avec le
+chemin du candidat, son SHA-256, une IPv4 LAN explicite, un port et une durée
+courte. Transmettre séparément l'URL et le jeton à la cible. Celle-ci vérifie le
+SHA-256 avant tout staging. Le serveur s'arrête après le premier GET autorisé
+ou au timeout ; il ne remplace jamais la vérification de la requête RSA.
+
 La commande loopback authentifiée `hogp_control_status` expose uniquement un
 état expurgé : génération courante, observation cible sans identités, âge,
 action en attente, état du dernier acquittement et politiques actives. Elle ne

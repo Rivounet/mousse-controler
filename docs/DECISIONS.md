@@ -583,9 +583,9 @@ Le helper arrête uniquement la tâche de contrôle limitée, remplace
 atomiquement son binaire et son manifeste, redémarre et exige une instance. Tout
 échec restaure l'ancien binaire/manifeste. Il ne gère ni PnP, ni Bluetooth, ni
 HID, ni pairage, ni modification de tâche. La clé privée ne quitte jamais le
-backend. Le build devient déterministe afin qu'un hash qualifié soit identique
-sur les deux machines. Après l'amorçage unique, les mises à jour applicatives
-ordinaires n'affichent plus d'UAC.
+backend. Le build est déterministe dans une chaîne d'outils donnée et le même
+artefact qualifié est transféré à la cible. Après l'amorçage unique, les mises
+à jour applicatives ordinaires n'affichent plus d'UAC.
 
 ## D-086 — Résolution explicite des deux hôtes distants (30 novembre 2026)
 
@@ -605,3 +605,23 @@ et les variantes Unicode usuelles du tiret : le libellé humain
 `desktop‑npiho8k` résout donc l'identité canonique de `DESKTOP-NPIHO8K`, sans
 jamais pouvoir résoudre `MonOrdinateur`. Les identifiants canoniques, les noms
 Windows et les identifiants de canaux actifs sont uniques.
+
+## D-087 — Artefact HOGP qualifié par une autorité de build unique (30 novembre 2026)
+
+**Constat :** `/deterministic+` rend deux compilations reproductibles avec les
+mêmes entrées et le même compilateur ; il ne normalise pas deux chaînes
+d'outils différentes. Le backend utilise Roslyn 4.14 et des références .NET
+4.8 plus récentes, tandis que `DESKTOP-NPIHO8K` dispose de Roslyn 4.8 et de
+références distinctes. Chaque hôte reproduit son propre résultat, mais leurs
+binaires diffèrent.
+
+**Décision :** `mini-pc-backend` est l'unique autorité de build et de
+qualification. Le manifeste porte désormais les empreintes du source, du
+manifest Windows, du compilateur et de toutes les références. La cible ne
+recompile pas le candidat à installer : elle télécharge exactement l'artefact
+lié au `full-local` PASS. `serve_hogp_candidate.py`, séparé du produit, expose
+un seul fichier déjà chargé et vérifié en mémoire, sur une IPv4 explicite,
+avec un jeton Bearer à 256 bits, une durée maximale de quinze minutes et un
+seul GET réussi avant arrêt. La cible recalcule le SHA-256 ; le helper élevé
+vérifie ensuite la requête RSA, ce même SHA et la séquence protégée. Le canal
+de transfert n'est donc ni une autorité de confiance ni un canal administratif.
