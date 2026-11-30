@@ -70,6 +70,9 @@ class HogpControlAgentContractTests(unittest.TestCase):
         self.assertIn('"hid_service_probe_timeout"', source)
         self.assertIn("response.last_acknowledgment.detail", source)
         self.assertIn("searcher.Options.Timeout", source)
+        self.assertIn("Environment.SpecialFolder.LocalApplicationData", source)
+        self.assertNotIn("Environment.SpecialFolder.CommonApplicationData", source)
+        self.assertIn("current-user qualification root", source)
 
         probe_start = source.index('else if (command.action == "probe_hid_service")')
         probe_end = source.index("else\n                {", probe_start)

@@ -957,11 +957,12 @@ namespace MousseControler.HogpControlAgent
                 throw new InvalidDataException("state path is required");
             string statePath = Path.GetFullPath(config.StatePath);
             string stateRoot = Path.GetFullPath(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "MousseControler", "Qualification", "MC-HOGP-NATIVE-OWNER-001"));
             if (!statePath.StartsWith(stateRoot + Path.DirectorySeparatorChar,
                 StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("state path must be inside the protected qualification root");
+                throw new InvalidDataException(
+                    "state path must be inside the current-user qualification root");
             config.StatePath = statePath;
         }
 
