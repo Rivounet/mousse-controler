@@ -31,9 +31,12 @@ par empreinte avant de recréer la tâche.
 Une transaction interrompue bloque toute nouvelle mise à jour. La seule reprise
 admise est `-Action RecoverUpdate` : elle revalide l'identité complète de la
 tâche, résout un éventuel `.lan-input.swap`, restaure systématiquement le SHA
-précédent puis attend une readiness fraîche. Cette readiness est écrite par le
-nouveau PID seulement après acquisition exclusive du journal et succès d'un
-POST HTTPS authentifié ; observer un processus `Running` ne suffit pas.
+précédent puis restaure l'état actif ou arrêté qui précédait la transaction.
+Un `Stop` reste prioritaire après un crash : il écrit d'abord une intention
+durable, neutralise la tâche et le processus, puis `RecoverUpdate` restaure le
+binaire précédent sans le redémarrer. Cette readiness est écrite par le nouveau
+PID seulement après acquisition exclusive du journal et succès d'un POST HTTPS
+authentifié ; observer un processus `Running` ne suffit pas.
 Le marqueur est rafraîchi au plus chaque seconde et doit dater de moins de cinq
 secondes. Toute erreur après l'enregistrement de la tâche — démarrage, inspection
 ou délai — déclenche l'arrêt compensatoire et la désinscription. Si cette
@@ -44,6 +47,13 @@ activation jusqu'à un `Stop` réussi.
 `.lan-input-update.json`, `.lan-input.swap` ou `.lan-input.new`. Seuls `Stop` et
 `RecoverUpdate` sont alors admis ; un SHA déjà identique ne contourne jamais
 cette porte.
+
+Toutes les actions du gestionnaire sont ordonnées par un verrou inter-processus
+crash-safe. `Update` accepte aussi l'état sûr et arrêté : il sauvegarde le SHA
+précédent, installe le candidat puis crée la tâche. En cas d'échec, il restaure
+le binaire et conserve l'état arrêté au lieu de ressusciter une version devenue
+incompatible. Les champs `manager_stop_requested` et
+`update_recovery_required` rendent ces états explicites dans `Status`.
 
 Le premier provisioning du ledger est une action distincte :
 

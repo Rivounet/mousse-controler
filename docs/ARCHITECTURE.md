@@ -490,3 +490,9 @@ trois vérifications Windows. `Stop`, `Update` et `RecoverUpdate` partagent le
 même arrêt prouvé. Un démarrage n'est `READY` qu'après chargement exclusif du
 journal et un POST HTTPS authentifié, attestés par un marqueur frais lié au PID,
 à l'instance, à la session et au SHA du binaire.
+
+Le cycle de vie cible possède sa propre sérialisation inter-processus. Une
+transaction de mise à jour mémorise si le runtime précédent était actif ou
+arrêté. Une intention `Stop` durable domine toujours ce snapshot, y compris si
+le gestionnaire tombe après le démarrage du candidat : la récupération remet le
+binaire précédent en place mais ne redémarre jamais contre l'arrêt demandé.

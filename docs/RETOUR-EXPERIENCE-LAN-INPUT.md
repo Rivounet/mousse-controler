@@ -36,6 +36,24 @@ méthode impose un artefact local qualifié, un mandat cible autonome avec crit�
 finis, un statut machine autoritatif et une réconciliation par empreintes. Le
 mécanisme Codex Collaboration remplace SSH pour cette étape.
 
+La reprise LAN a séparé les couches de diagnostic. Le routage TCP entre
+`DESKTOP-NPIHO8K` et le backend, la règle pare-feu privée bornée à la paire
+d'adresses, le DNS, le mode proxy direct et TLS 1.2 ont été prouvés avant de
+toucher au runtime. `HttpWebRequest`, puis `HttpClient`, expiraient avant toute
+réponse exploitable sur cette cible alors qu'un `SslStream` strictement épinglé
+réussissait. Le candidat retenu isole donc un client HTTP/1.1 persistant et
+borné au-dessus de `TcpClient`/`SslStream`, sans modifier le protocole métier.
+La preuve réelle sans injection a ensuite obtenu le premier handshake en
+3,127 secondes et au moins quatre cycles authentifiés avant un arrêt code 0.
+
+La contre-revue de l'installation a trouvé un cas plus important que le chemin
+nominal : un `Stop` concurrent pouvait être annulé par le rollback d'une mise à
+jour, puis un crash pouvait rendre un simple verrou insuffisant. La correction
+combine maintenant un verrou inter-processus, un snapshot actif/arrêté dans la
+transaction et une intention `Stop` durable prioritaire. Les tests reproduisent
+le crash après démarrage du candidat et interdisent toute résurrection pendant
+la récupération.
+
 La reprise du 1 décembre a révélé une autre cause de routage erroné : le script
 de délégation historique n'acceptait que l'alias `MonOrdinateur`, alors que la
 cible du chantier est `DESKTOP-NPIHO8K`. Cet alias a été pris à tort pour la
@@ -57,7 +75,8 @@ limité à `MonOrdinateur` est hors périmètre.
   sûreté ;
 - guards distinctes pour exécution et relâchement, vérifiées au dernier moment ;
 - premier provisioning séparé de toute récupération, verrou mono-processus et
-  rollback de mise à jour réutilisant l'arrêt prouvé ;
+  rollback de mise à jour réutilisant l'arrêt prouvé, sérialisation du
+  gestionnaire et intention `Stop` durable ;
 - production HOGP laissée intacte et désactivée ;
 - arrêt de l'admission avant libération, mais conservation du canal position
   jusqu'à la fin de la tentative de `release` ;

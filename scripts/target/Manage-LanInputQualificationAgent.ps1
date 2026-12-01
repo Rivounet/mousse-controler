@@ -23,6 +23,7 @@ public static class LanInputConsoleSession {
 
 $executable = [IO.Path]::GetFullPath($ExecutablePath)
 $configFile = [IO.Path]::GetFullPath($ConfigPath)
+$managerStopIntent = $executable + '.lan-input-manager-stop.json'
 $currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $identity = $currentIdentity.Name
 $identitySid = $currentIdentity.User.Value
@@ -212,6 +213,59 @@ function Assert-NoIncompleteUpdate([string]$executablePath = $executable) {
     }
 }
 
+function Enter-ManagerOperationLock([string]$path, [int]$timeoutSeconds = 120) {
+    $deadline = [DateTime]::UtcNow.AddSeconds($timeoutSeconds)
+    do {
+        try {
+            return [IO.FileStream]::new(
+                $path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite,
+                [IO.FileShare]::None, 1, [IO.FileOptions]::WriteThrough
+            )
+        }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) {
+                throw 'Another LAN input manager operation is still in progress'
+            }
+            Start-Sleep -Milliseconds 100
+        }
+    } while ($true)
+}
+
+function Write-ManagerStopIntent([string]$path) {
+    $temporary = $path + '.new'
+    $value = [ordered]@{
+        schema = 'mousse-lan-input-manager-stop-v1'
+        requested_at_ms = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    } | ConvertTo-Json -Compress
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes($value)
+    try {
+        $stream = [IO.FileStream]::new(
+            $temporary, [IO.FileMode]::Create, [IO.FileAccess]::Write,
+            [IO.FileShare]::None, 4096, [IO.FileOptions]::WriteThrough
+        )
+        try {
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Flush($true)
+        }
+        finally { $stream.Dispose() }
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $backup = $path + '.replace-backup'
+            if (Test-Path -LiteralPath $backup -PathType Leaf) {
+                [IO.File]::Delete($backup)
+            }
+            [IO.File]::Replace($temporary, $path, $backup, $true)
+            [IO.File]::Delete($backup)
+        }
+        else { [IO.File]::Move($temporary, $path) }
+    }
+    finally {
+        [Array]::Clear($bytes, 0, $bytes.Length)
+        if (Test-Path -LiteralPath $temporary -PathType Leaf) {
+            [IO.File]::Delete($temporary)
+        }
+    }
+}
+
 function Request-GracefulStop($config) {
     $processes = @(Get-AgentProcesses)
     if ($processes.Count -gt 1) {
@@ -245,13 +299,22 @@ function Request-GracefulStop($config) {
     throw 'Qualification agent stop lacks durable release and successful-exit proof'
 }
 
-function Register-AndStartQualificationTask($config) {
+function Register-AndStartQualificationTask(
+        $config, [bool]$clearManagerStopIntent = $false) {
     $startRecovery = $executable + '.lan-input-start-recovery.json'
     if (Test-Path -LiteralPath $startRecovery -PathType Leaf) {
         throw 'Incomplete qualification start requires a successful Stop recovery'
     }
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
         throw 'Refusing to register over an existing qualification task'
+    }
+    if ($clearManagerStopIntent) {
+        if (Test-Path -LiteralPath $managerStopIntent -PathType Leaf) {
+            [IO.File]::Delete($managerStopIntent)
+        }
+    }
+    elseif (Test-Path -LiteralPath $managerStopIntent -PathType Leaf) {
+        throw 'Durable manager stop intent prevents qualification activation'
     }
     $stopPath = [IO.Path]::GetFullPath([string]$config.RemoteInputStopRequestPath)
     if (Test-Path -LiteralPath $stopPath -PathType Leaf) {
@@ -353,13 +416,15 @@ function Write-StartRecoveryState([string]$path, [string]$errorMessage) {
 }
 
 function Write-UpdateState([string]$path, [string]$phase,
-        [string]$beforeHash, [string]$candidateHash, [string]$errorMessage) {
+        [string]$beforeHash, [string]$candidateHash, [string]$errorMessage,
+        [bool]$resumePreviousRuntime = $true) {
     $temporary = $path + '.new'
     $value = [ordered]@{
-        schema = 'mousse-lan-input-update-v1'
+        schema = 'mousse-lan-input-update-v2'
         phase = $phase
         previous_sha256 = $beforeHash
         candidate_sha256 = $candidateHash
+        resume_previous_runtime = $resumePreviousRuntime
         error = $errorMessage
     } | ConvertTo-Json -Compress
     $bytes = [Text.UTF8Encoding]::new($false).GetBytes($value)
@@ -405,11 +470,22 @@ function Read-UpdateState([string]$path) {
             throw 'LAN input update state is incomplete'
         }
     }
-    if ($state.schema -ne 'mousse-lan-input-update-v1' -or
+    if ($state.schema -notin @(
+                'mousse-lan-input-update-v1', 'mousse-lan-input-update-v2') -or
             $state.phase -notin @('PREPARED', 'REPLACED', 'RECOVERY_REQUIRED') -or
             [string]$state.previous_sha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
             [string]$state.candidate_sha256 -notmatch '^[A-Fa-f0-9]{64}$') {
         throw 'LAN input update state is invalid'
+    }
+    if ($state.schema -eq 'mousse-lan-input-update-v2') {
+        if ($names -notcontains 'resume_previous_runtime' -or
+                $state.resume_previous_runtime -isnot [bool]) {
+            throw 'LAN input update state is invalid'
+        }
+    }
+    else {
+        $state | Add-Member -NotePropertyName resume_previous_runtime `
+            -NotePropertyValue $true
     }
     return $state
 }
@@ -508,10 +584,17 @@ function Recover-LanInputUpdate($config, [string]$updateState) {
     if (Test-Path -LiteralPath $swapBackup -PathType Leaf) {
         throw 'Executable swap cleanup is incomplete'
     }
-    Register-AndStartQualificationTask $config
+    if ([bool]$state.resume_previous_runtime -and
+            -not (Test-Path -LiteralPath $managerStopIntent -PathType Leaf)) {
+        Register-AndStartQualificationTask $config
+    }
+    elseif ((Get-ManagedTask) -or (Get-AgentProcesses).Count -gt 0 -or
+            -not (Test-DurableSafeState $config)) {
+        throw 'Stopped pre-update state was not restored safely'
+    }
     if ((Get-FileHash -Algorithm SHA256 -LiteralPath $executable).Hash -ne
             $beforeHash) {
-        throw 'Recovered runtime started with an unexpected executable hash'
+        throw 'Recovered runtime has an unexpected executable hash'
     }
     [IO.File]::Delete($updateState)
 }
@@ -553,6 +636,10 @@ function Get-Status {
         } else { $null }
         start_recovery_required = Test-Path -LiteralPath `
             ($executable + '.lan-input-start-recovery.json') -PathType Leaf
+        manager_stop_requested = Test-Path -LiteralPath `
+            $managerStopIntent -PathType Leaf
+        update_recovery_required = Test-Path -LiteralPath `
+            ($executable + '.lan-input-update.json') -PathType Leaf
         process_count = $processes.Count
         process_session_ids = @($processes | ForEach-Object SessionId | Sort-Object -Unique)
         active_console_session_id = $activeSession
@@ -560,6 +647,9 @@ function Get-Status {
     }
 }
 
+$managerLock = Enter-ManagerOperationLock `
+    ($executable + '.lan-input-manager.lock')
+try {
 switch ($Action) {
     'Initialize' {
         if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
@@ -610,13 +700,14 @@ switch ($Action) {
         elseif ((Get-AgentProcesses).Count -gt 0) {
             throw 'Refusing to start beside an unmanaged qualification agent process'
         }
-        Register-AndStartQualificationTask $config
+        Register-AndStartQualificationTask $config $true
         Get-Status | ConvertTo-Json -Depth 4
     }
     'Status' {
         Get-Status | ConvertTo-Json -Depth 4
     }
     'Stop' {
+        Write-ManagerStopIntent $managerStopIntent
         $config = Read-QualificationConfig
         $existing = Get-ManagedTask
         if ($existing) {
@@ -647,35 +738,48 @@ switch ($Action) {
             throw 'Qualification start recovery must be cleared by Stop before Update'
         }
         Assert-NoIncompleteUpdate
-        if (-not (Get-ManagedTask)) {
-            throw 'Qualification task must exist before Update'
+        $existing = Get-ManagedTask
+        if (-not $existing -and (Get-AgentProcesses).Count -gt 0) {
+            throw 'Refusing to update beside an unmanaged qualification agent process'
         }
+        $resumePreviousRuntime = $null -ne $existing
         if (-not (Test-DurableSafeState $config)) {
             throw 'Qualification journal is not safe before Update'
         }
         $beforeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $executable).Hash
         $candidateHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $artifact).Hash
         if ($candidateHash -eq $beforeHash) {
-            if (-not (Test-QualificationReady $config 0 $beforeHash)) {
+            if ($existing -and -not (Test-QualificationReady $config 0 $beforeHash)) {
                 throw 'Matching update hash does not prove a ready qualification runtime'
             }
-            [ordered]@{ changed = $false; sha256 = $beforeHash } | ConvertTo-Json
+            if (-not $existing) {
+                Register-AndStartQualificationTask $config $true
+            }
+            [ordered]@{
+                changed = $false
+                activated = (-not $existing)
+                sha256 = $beforeHash
+            } | ConvertTo-Json
             break
         }
         $backup = $executable + '.lan-input.previous'
         $updateState = $executable + '.lan-input-update.json'
-        Write-UpdateState $updateState 'PREPARED' $beforeHash $candidateHash $null
+        Write-UpdateState $updateState 'PREPARED' $beforeHash $candidateHash `
+            $null $resumePreviousRuntime
         try {
-            Request-GracefulStop $config
-            Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-            Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+            if ($existing) {
+                Request-GracefulStop $config
+                Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+                Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+            }
             [IO.File]::Copy($executable, $backup, $true)
             if ((Get-FileHash -Algorithm SHA256 -LiteralPath $backup).Hash -ne $beforeHash) {
                 throw 'LAN input update backup hash mismatch'
             }
             Replace-ExecutableFrom $artifact $candidateHash
-            Write-UpdateState $updateState 'REPLACED' $beforeHash $candidateHash $null
-            Register-AndStartQualificationTask $config
+            Write-UpdateState $updateState 'REPLACED' $beforeHash $candidateHash `
+                $null $resumePreviousRuntime
+            Register-AndStartQualificationTask $config $true
             [IO.File]::Delete($updateState)
             [ordered]@{
                 changed = $true
@@ -693,7 +797,8 @@ switch ($Action) {
                 $rollbackError = $_.Exception.Message
                 Write-UpdateState $updateState 'RECOVERY_REQUIRED' `
                     $beforeHash $candidateHash `
-                    ($updateError + ' | rollback: ' + $rollbackError)
+                    ($updateError + ' | rollback: ' + $rollbackError) `
+                    $resumePreviousRuntime
                 throw 'LAN input update and automatic rollback failed; recovery is required'
             }
             throw ('LAN input update failed and was rolled back: ' + $updateError)
@@ -705,4 +810,8 @@ switch ($Action) {
         Recover-LanInputUpdate $config $updateState
         Get-Status | ConvertTo-Json -Depth 4
     }
+}
+}
+finally {
+    $managerLock.Dispose()
 }

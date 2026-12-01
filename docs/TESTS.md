@@ -157,7 +157,8 @@ La porte logicielle spécifique doit réussir avant tout déploiement cible :
   mono-processus et refus de réinitialisation d'un historique perdu ;
 - harness Windows PowerShell 5.1 des primitives de mise à jour LAN, incluant
   les crashs après remplacement candidat et après rollback avec `.swap`
-  résiduel ;
+  résiduel, l'installation depuis un état arrêté, la contention du verrou du
+  gestionnaire et un `Stop` durable entre readiness candidat et commit ;
 - fault injection du démarrage sans backend, de l'échec juste après inscription
   de la tâche et de l'échec de probe readiness : chaque cas doit sortir non-zéro
   sans tâche/processus résiduel, ou produire explicitement `RECOVERY_REQUIRED` ;
@@ -182,7 +183,8 @@ sans nouveau provisioning. Toute preuve locale ou simulée est insuffisante pour
 déclarer cette étape matérielle.
 
 Une transaction interrompue laisse `.lan-input-update.json` et bloque la
-suivante. `RecoverUpdate` choisit toujours le rollback vérifié. Le succès de
-`Start`, `Update` ou `RecoverUpdate` exige un marqueur de readiness frais écrit
-après acquisition du journal et réponse HTTPS authentifiée, pas la seule
-présence momentanée d'un processus.
+suivante. `RecoverUpdate` choisit toujours le rollback vérifié et respecte
+l'état actif/arrêté antérieur ainsi que toute intention `Stop` plus récente. Le
+succès d'une activation par `Start`, `Update` ou `RecoverUpdate` exige un
+marqueur de readiness frais écrit après acquisition du journal et réponse HTTPS
+authentifiée, pas la seule présence momentanée d'un processus.

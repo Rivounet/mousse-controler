@@ -36,7 +36,8 @@ foreach ($name in @(
         'Replace-ExecutableFrom',
         'Recover-LanInputUpdate', 'Test-QualificationReady',
         'Test-FreshReadiness', 'Register-AndStartQualificationTask',
-        'Write-StartRecoveryState', 'Assert-NoIncompleteUpdate')) {
+        'Write-StartRecoveryState', 'Assert-NoIncompleteUpdate',
+        'Write-ManagerStopIntent')) {
     $definition = $ast.FindAll({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
@@ -45,6 +46,15 @@ foreach ($name in @(
     if (-not $definition) { throw "Manager function not found: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
 }
+$lockDefinition = $ast.FindAll({
+    param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Enter-ManagerOperationLock'
+}, $true) | Select-Object -First 1
+if (-not $lockDefinition) {
+    throw 'Manager operation lock function not found'
+}
+. ([scriptblock]::Create($lockDefinition.Extent.Text))
 $currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $currentSid = $currentIdentity.User.Value
 $unqualifiedIdentity = $currentIdentity.Name.Split('\')[-1]
@@ -67,6 +77,7 @@ function Register-AndStartQualificationTask($config) {
 }
 function Get-ManagedTask {
     if ($script:failProbe) { throw 'injected readiness probe failure' }
+    if (-not $script:taskPresent) { return $null }
     [pscustomobject]@{ State = 'Running' }
 }
 function Get-AgentProcesses { @() }
@@ -89,6 +100,7 @@ function Start-ScheduledTask {
 
 $script:failProbe = $false
 $script:failStart = $false
+$script:taskPresent = $true
 
 if (Test-QualificationReady ([pscustomobject]@{}) 0 ('0' * 64)) {
     throw 'Stopped same-hash runtime was incorrectly reported ready'
@@ -100,6 +112,8 @@ $root = Join-Path ([IO.Path]::GetTempPath()) `
 try {
     $script:executable = Join-Path $root 'PositionAgent.exe'
     $script:configFile = Join-Path $root 'agent.json'
+    $script:managerStopIntent = $script:executable + `
+        '.lan-input-manager-stop.json'
     $script:TaskName = 'MousseControler-LanInput-Qualification-Test'
     $script:identity = 'TEST\User'
     $script:ReadinessTimeoutSeconds = 0
@@ -108,6 +122,27 @@ try {
         Out-Null
     [IO.File]::WriteAllText($script:executable, 'previous-version')
     [IO.File]::WriteAllText($candidate, 'candidate-version')
+    $managerLockPath = $script:executable + '.lan-input-manager.lock'
+    $heldLock = [IO.FileStream]::new(
+        $managerLockPath, [IO.FileMode]::OpenOrCreate,
+        [IO.FileAccess]::ReadWrite, [IO.FileShare]::None
+    )
+    try {
+        $contentionRejected = $false
+        try {
+            $unexpectedLock = Enter-ManagerOperationLock $managerLockPath 1
+            $unexpectedLock.Dispose()
+        }
+        catch {
+            $contentionRejected = $_.Exception.Message -like '*still in progress*'
+        }
+        if (-not $contentionRejected) {
+            throw 'Concurrent manager operation was not rejected deterministically'
+        }
+    }
+    finally { $heldLock.Dispose() }
+    $releasedLock = Enter-ManagerOperationLock $managerLockPath 1
+    $releasedLock.Dispose()
     $incompleteState = $script:executable + '.lan-input-update.json'
     [IO.File]::WriteAllText($incompleteState, 'incomplete')
     $incompleteRejected = $false
@@ -197,6 +232,40 @@ try {
             (Test-Path -LiteralPath $swap) -or
             (Test-Path -LiteralPath $statePath)) {
         throw 'Rollback-replace crash did not recover cleanly'
+    }
+
+    # Offline installation recovery restores the prior stopped state without
+    # attempting to start the previous, potentially incompatible executable.
+    Write-UpdateState $statePath 'PREPARED' $beforeHash $candidateHash $null $false
+    [IO.File]::Copy($candidate, $staging, $true)
+    [IO.File]::Replace($staging, $script:executable, $swap, $true)
+    $script:started = $false
+    $script:taskPresent = $false
+    Recover-LanInputUpdate ([pscustomobject]@{}) $statePath
+    if ($script:started -or
+            (Get-FileHash -Algorithm SHA256 -LiteralPath $script:executable).Hash -ne
+                $beforeHash -or
+            (Test-Path -LiteralPath $swap) -or
+            (Test-Path -LiteralPath $statePath)) {
+        throw 'Offline candidate crash did not restore the stopped state cleanly'
+    }
+
+    # A Stop issued after the candidate became ready but before the update
+    # commit remains authoritative across recovery and prevents resurrection.
+    Write-UpdateState $statePath 'REPLACED' $beforeHash $candidateHash $null $true
+    [IO.File]::Copy($candidate, $staging, $true)
+    [IO.File]::Replace($staging, $script:executable, $swap, $true)
+    Write-ManagerStopIntent $script:managerStopIntent
+    $script:started = $false
+    $script:taskPresent = $false
+    Recover-LanInputUpdate ([pscustomobject]@{}) $statePath
+    if ($script:started -or
+            (Get-FileHash -Algorithm SHA256 -LiteralPath $script:executable).Hash -ne
+                $beforeHash -or
+            (Test-Path -LiteralPath $swap) -or
+            (Test-Path -LiteralPath $statePath) -or
+            -not (Test-Path -LiteralPath $script:managerStopIntent)) {
+        throw 'Durable Stop intent did not prevent update recovery resurrection'
     }
 
     'LAN_INPUT_UPDATE_PRIMITIVES_OK'
