@@ -59,7 +59,9 @@ Le premier provisioning du runtime stable est une action distincte et ne passe
 pas par `Update`. Le provisionneur accepte uniquement le chemin canonique
 `%LOCALAPPDATA%\MousseControler\LanInputQualification`, ne journalise aucun
 secret, réécrit seulement les deux chemins locaux de l'agent et applique une
-DACL protégée limitée à l'utilisateur courant et SYSTEM :
+DACL de dossier protégée limitée à l'utilisateur courant et SYSTEM. Les fichiers
+héritent uniquement de ce parent protégé ; le provisionneur relit leurs droits
+effectifs et refuse toute ACE supplémentaire :
 
 ```powershell
 pwsh -NoProfile -File .\scripts\target\Provision-LanInputQualificationAgent.ps1 `

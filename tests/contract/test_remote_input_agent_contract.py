@@ -112,6 +112,8 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         self.assertIn("Read-SourceConfigSnapshot", provisioner)
         self.assertIn("SetAccessRuleProtection($true, $false)", provisioner)
         self.assertIn("Assert-RestrictedAcl", provisioner)
+        self.assertIn("allowSecureInheritance", provisioner)
+        self.assertIn("Assert-RestrictedAcl $file.FullName $false $true", provisioner)
         self.assertIn("mousse-lan-input-owned-v1", provisioner)
         self.assertIn("Assert-OwnershipMarker", provisioner)
         self.assertIn("RequireNoManagerStopIntent", provisioner)

@@ -194,13 +194,9 @@ function Read-SourceConfigSnapshot([string]$path) {
 }
 
 function Resolve-AclOwnerSid($acl) {
-    if ([string]$acl.Owner -match '^S-1-') {
-        return ([Security.Principal.SecurityIdentifier]::new(
-            [string]$acl.Owner)).Value
-    }
-    return ([Security.Principal.NTAccount]::new(
-        [string]$acl.Owner)).Translate(
-            [Security.Principal.SecurityIdentifier]).Value
+    return $acl.GetOwner(
+        [Security.Principal.SecurityIdentifier]
+    ).Value
 }
 
 function New-RestrictedDirectoryAcl {
@@ -244,11 +240,19 @@ function Set-RestrictedAcl([string]$path, [bool]$directory) {
     Set-Acl -LiteralPath $path -AclObject $acl
 }
 
-function Assert-RestrictedAcl([string]$path, [bool]$directory) {
+function Assert-RestrictedAcl(
+        [string]$path, [bool]$directory,
+        [bool]$allowSecureInheritance = $false) {
     $acl = Get-Acl -LiteralPath $path
-    if ((Resolve-AclOwnerSid $acl) -ne $identitySid -or
-            -not $acl.AreAccessRulesProtected) {
-        throw 'Provisioned ACL owner or inheritance protection is invalid'
+    if ((Resolve-AclOwnerSid $acl) -ne $identitySid) {
+        throw 'Provisioned ACL owner is invalid'
+    }
+    if ($directory -and -not $acl.AreAccessRulesProtected) {
+        throw 'Provisioned directory ACL inheritance is not protected'
+    }
+    if (-not $directory -and -not $acl.AreAccessRulesProtected -and
+            -not $allowSecureInheritance) {
+        throw 'Provisioned file ACL inheritance is not protected'
     }
     $seen = @{}
     $rules = $acl.GetAccessRules(
@@ -261,7 +265,9 @@ function Assert-RestrictedAcl([string]$path, [bool]$directory) {
                 ($rule.FileSystemRights -band
                     [Security.AccessControl.FileSystemRights]::FullControl) -ne
                     [Security.AccessControl.FileSystemRights]::FullControl -or
-                $rule.IsInherited) {
+                ($acl.AreAccessRulesProtected -and $rule.IsInherited) -or
+                (-not $acl.AreAccessRulesProtected -and
+                    -not $rule.IsInherited)) {
             throw 'Provisioned ACL is broader or weaker than the required ACL'
         }
         $seen[$sid] = $true
@@ -273,6 +279,9 @@ function Assert-RestrictedAcl([string]$path, [bool]$directory) {
     if ($directory -and
             -not ($acl -is [Security.AccessControl.DirectorySecurity])) {
         throw 'Provisioned directory ACL has an unexpected type'
+    }
+    if (-not $directory -and -not $acl.AreAccessRulesProtected) {
+        Assert-RestrictedAcl ([IO.Path]::GetDirectoryName($path)) $true
     }
 }
 
@@ -515,8 +524,7 @@ try {
         }
         $provisionStep = 'seal-staged-acls'
         foreach ($file in @(Get-ChildItem -LiteralPath $stage -File)) {
-            Set-RestrictedAcl $file.FullName $false
-            Assert-RestrictedAcl $file.FullName $false
+            Assert-RestrictedAcl $file.FullName $false $true
         }
         Assert-RestrictedAcl $stage $true
         $provisionStep = 'seal-staged-hashes'
@@ -534,7 +542,7 @@ try {
         Assert-OwnershipMarker $installRoot (Read-ProvisionState)
         Assert-RestrictedAcl $installRoot $true
         foreach ($file in @(Get-ChildItem -LiteralPath $installRoot -File)) {
-            Assert-RestrictedAcl $file.FullName $false
+            Assert-RestrictedAcl $file.FullName $false $true
         }
         Write-ProvisionState $transactionId 'INSTALLED' $artifactHash `
             $sourceConfigHash $installedConfigHash $null

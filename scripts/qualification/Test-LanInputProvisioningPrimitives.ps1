@@ -88,6 +88,78 @@ try {
         }
     }
 
+    function New-MockRule([string]$sid, [bool]$inherited) {
+        [pscustomobject]@{
+            IdentityReference = [Security.Principal.SecurityIdentifier]::new($sid)
+            AccessControlType = [Security.AccessControl.AccessControlType]::Allow
+            FileSystemRights = [Security.AccessControl.FileSystemRights]::FullControl
+            IsInherited = $inherited
+        }
+    }
+    function New-MockFileAcl([bool]$protected, [object[]]$rules) {
+        $acl = [pscustomobject]@{
+            Owner = $script:identity.Name
+            AreAccessRulesProtected = $protected
+            Rules = $rules
+        }
+        $acl | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value {
+            param($includeExplicit, $includeInherited, $targetType)
+            return @($this.Rules)
+        }
+        $acl | Add-Member -MemberType ScriptMethod -Name GetOwner -Value {
+            param($targetType)
+            return $script:identity.User
+        }
+        return $acl
+    }
+    $parentPath = Join-Path $root 'protected-parent'
+    $filePath = Join-Path $parentPath 'state.json'
+    $script:aclMap = @{
+        $parentPath = New-RestrictedDirectoryAcl
+        $filePath = New-MockFileAcl $false @(
+            (New-MockRule $script:identitySid $true),
+            (New-MockRule $script:systemSid $true)
+        )
+    }
+    function Get-Acl {
+        param([Parameter(Mandatory)][string]$LiteralPath)
+        return $script:aclMap[[IO.Path]::GetFullPath($LiteralPath)]
+    }
+    Assert-RestrictedAcl $filePath $false $true
+
+    $script:aclMap[$filePath] = New-MockFileAcl $false @(
+        (New-MockRule $script:identitySid $true),
+        (New-MockRule $script:systemSid $false)
+    )
+    $mixedRejected = $false
+    try { Assert-RestrictedAcl $filePath $false $true }
+    catch { $mixedRejected = $true }
+    if (-not $mixedRejected) { throw 'Mixed inherited/explicit ACL was accepted' }
+
+    $script:aclMap[$filePath] = New-MockFileAcl $false @(
+        (New-MockRule $script:identitySid $true),
+        (New-MockRule $script:systemSid $true),
+        (New-MockRule 'S-1-5-32-544' $true)
+    )
+    $extraSidRejected = $false
+    try { Assert-RestrictedAcl $filePath $false $true }
+    catch { $extraSidRejected = $true }
+    if (-not $extraSidRejected) { throw 'Additional ACL identity was accepted' }
+
+    $unprotectedParent = New-RestrictedDirectoryAcl
+    $unprotectedParent.SetAccessRuleProtection($false, $true)
+    $script:aclMap[$parentPath] = $unprotectedParent
+    $script:aclMap[$filePath] = New-MockFileAcl $false @(
+        (New-MockRule $script:identitySid $true),
+        (New-MockRule $script:systemSid $true)
+    )
+    $unprotectedParentRejected = $false
+    try { Assert-RestrictedAcl $filePath $false $true }
+    catch { $unprotectedParentRejected = $true }
+    if (-not $unprotectedParentRejected) {
+        throw 'Inherited file ACL with unprotected parent was accepted'
+    }
+
     [IO.Directory]::CreateDirectory($script:stage) | Out-Null
     # The target revalidates applied Windows ACLs. The isolated test harness
     # exercises the deterministic template while stubbing filesystem ACL writes

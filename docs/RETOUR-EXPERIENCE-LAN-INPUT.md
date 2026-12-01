@@ -68,6 +68,12 @@ privilège tardive, mais son message initial ne conservait pas la phase fautive.
 Le provisionneur expose désormais une phase transactionnelle non sensible dans
 toute erreur rollbackée afin de distinguer immédiatement staging, ACL, move et
 activation du gestionnaire.
+La seconde tentative a localisé l'erreur dans le rescellage des ACL de fichiers
+créés par l'initialisation du ledger. Cette réécriture n'est pas nécessaire :
+ces fichiers héritent déjà exclusivement du répertoire protégé. La correction
+locale vérifie donc l'héritage effectif user+SYSTEM et toute ACE supplémentaire,
+sans redemander `SeSecurityPrivilege`. Conformément à la limite convenue, cette
+correction n'a pas déclenché de troisième essai distant.
 
 La reprise du 1 décembre a révélé une autre cause de routage erroné : le script
 de délégation historique n'acceptait que l'alias `MonOrdinateur`, alors que la
