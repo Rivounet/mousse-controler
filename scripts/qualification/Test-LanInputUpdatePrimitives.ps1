@@ -37,7 +37,8 @@ foreach ($name in @(
         'Recover-LanInputUpdate', 'Test-QualificationReady',
         'Test-FreshReadiness', 'Register-AndStartQualificationTask',
         'Write-StartRecoveryState', 'Assert-NoIncompleteUpdate',
-        'Write-ManagerStopIntent')) {
+        'Write-ManagerStopIntent', 'Get-ProvisionStatePath',
+        'Assert-NoIncompleteProvision')) {
     $definition = $ast.FindAll({
         param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
@@ -122,6 +123,16 @@ try {
         Out-Null
     [IO.File]::WriteAllText($script:executable, 'previous-version')
     [IO.File]::WriteAllText($candidate, 'candidate-version')
+    $provisionState = [IO.Path]::GetDirectoryName($script:executable) +
+        '.provision.json'
+    [IO.File]::WriteAllText($provisionState, '{}')
+    $provisionGateClosed = $false
+    try { Assert-NoIncompleteProvision }
+    catch { $provisionGateClosed = $true }
+    [IO.File]::Delete($provisionState)
+    if (-not $provisionGateClosed) {
+        throw 'Incomplete provisioning did not block lifecycle mutation'
+    }
     $managerLockPath = $script:executable + '.lan-input-manager.lock'
     $heldLock = [IO.FileStream]::new(
         $managerLockPath, [IO.FileMode]::OpenOrCreate,

@@ -55,16 +55,34 @@ le binaire et conserve l'état arrêté au lieu de ressusciter une version deven
 incompatible. Les champs `manager_stop_requested` et
 `update_recovery_required` rendent ces états explicites dans `Status`.
 
-Le premier provisioning du ledger est une action distincte :
+Le premier provisioning du runtime stable est une action distincte et ne passe
+pas par `Update`. Le provisionneur accepte uniquement le chemin canonique
+`%LOCALAPPDATA%\MousseControler\LanInputQualification`, ne journalise aucun
+secret, réécrit seulement les deux chemins locaux de l'agent et applique une
+DACL protégée limitée à l'utilisateur courant et SYSTEM :
 
 ```powershell
-pwsh -NoProfile -File .\scripts\target\Manage-LanInputQualificationAgent.ps1 `
-  -Action Initialize
-pwsh -NoProfile -File .\scripts\target\Manage-LanInputQualificationAgent.ps1 `
-  -Action Start
+pwsh -NoProfile -File .\scripts\target\Provision-LanInputQualificationAgent.ps1 `
+  -Action Plan -ArtifactPath .\runtime\candidate\PositionAgent.exe `
+  -ConfigArtifactPath .\runtime\agent.json
+pwsh -NoProfile -File .\scripts\target\Provision-LanInputQualificationAgent.ps1 `
+  -Action Install -ArtifactPath .\runtime\candidate\PositionAgent.exe `
+  -ConfigArtifactPath .\runtime\agent.json
 ```
 
-`Initialize` refuse tout indice d'un journal historique (`.previous`, `.lock`,
+Le staging, le ledger initial et les empreintes sont validés avant un déplacement
+atomique. Le gestionnaire acquiert ensuite le verrou commun, refuse une intention
+`Stop` plus récente, attend la readiness et supprime l'état de provisioning comme
+dernière opération de commit. `-Action Recover` revient à l'absence
+d'installation, mais seulement si le chemin canonique, le marqueur d'appartenance
+et l'identifiant de transaction concordent. Une suppression récursive n'est
+jamais fondée sur le seul paramètre fourni.
+Tant que l'état de provisioning existe, `Initialize`, `Update` et
+`RecoverUpdate` sont bloqués sous le verrou commun ; seul `Stop` ou le `Start`
+portant la transaction et les hashes attendus est admis.
+
+`Initialize` reste disponible pour un runtime déjà placé par une procédure
+contrôlée et refuse tout indice d'un journal historique (`.previous`, `.lock`,
 reçu de récupération). Un journal absent ou corrompu après exploitation ne
 redevient jamais silencieusement un état neuf : l'agent tente d'abord le
 relâchement conservateur des cinq boutons, écrit un reçu durable et reste en

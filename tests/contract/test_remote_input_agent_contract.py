@@ -6,6 +6,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 MANAGER = ROOT / "scripts" / "target" / "Manage-LanInputQualificationAgent.ps1"
+PROVISIONER = ROOT / "scripts" / "target" / "Provision-LanInputQualificationAgent.ps1"
 
 
 class RemoteInputAgentContractTests(unittest.TestCase):
@@ -87,12 +88,63 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         self.assertIn("multiple qualification agent processes", manager)
         self.assertNotIn("RunLevel Highest", manager)
         self.assertNotIn("Remove-Item", manager)
+        self.assertIn("RequireNoManagerStopIntent", manager)
+        self.assertIn("ExpectedExecutableSha256", manager)
+        self.assertIn("ExpectedConfigSha256", manager)
+        self.assertIn("Commit-ProvisionState", manager)
+        self.assertIn("mousse-lan-input-provision-v1", manager)
+        self.assertIn("Assert-ProvisionStartAuthorized", manager)
+        self.assertGreaterEqual(manager.count("Assert-NoIncompleteProvision"), 4)
 
         generic_updater = (
             ROOT / "scripts" / "target" / "Update-InteractivePositionAgent.ps1"
         ).read_text(encoding="utf-8")
         self.assertIn("LAN input qualification updates must use", generic_updater)
         self.assertIn("managedConfig.EnableRemoteInput", generic_updater)
+
+    def test_first_provisioning_is_staged_restricted_and_recoverable(self) -> None:
+        provisioner = PROVISIONER.read_text(encoding="utf-8")
+        self.assertIn("MousseControler\\LanInputQualification", provisioner)
+        self.assertIn("mousse-lan-input-provision-v1", provisioner)
+        self.assertIn(".provisioning", provisioner)
+        self.assertIn("[IO.Directory]::Move($stage, $installRoot)", provisioner)
+        self.assertIn("InstallDirectory must be the canonical", provisioner)
+        self.assertIn("Read-SourceConfigSnapshot", provisioner)
+        self.assertIn("SetAccessRuleProtection($true, $false)", provisioner)
+        self.assertIn("Assert-RestrictedAcl", provisioner)
+        self.assertIn("mousse-lan-input-owned-v1", provisioner)
+        self.assertIn("Assert-OwnershipMarker", provisioner)
+        self.assertIn("RequireNoManagerStopIntent", provisioner)
+        self.assertNotIn("ParentOperationLockOwnerPid", provisioner)
+        self.assertIn("($TaskName + '.manager.lock')", provisioner)
+        self.assertIn("$sourceConfig.RemoteInputStatePath = $journal", provisioner)
+        self.assertIn("$sourceConfig.RemoteInputStopRequestPath = $stopRequest", provisioner)
+        self.assertIn("--initialize-remote-input-state", provisioner)
+        self.assertIn("Invoke-ProvisionRollback", provisioner)
+        self.assertIn("'Plan', 'Install', 'Recover'", provisioner)
+        self.assertNotIn("SecretDpapi |", provisioner)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell provisioning test is Windows-only")
+    def test_lan_input_provisioning_primitives_on_both_powershells(self) -> None:
+        script = ROOT / "scripts" / "qualification" / \
+            "Test-LanInputProvisioningPrimitives.ps1"
+        engines = [
+            "pwsh",
+            str(Path(os.environ["SystemRoot"]) / "System32" /
+                "WindowsPowerShell" / "v1.0" / "powershell.exe"),
+        ]
+        for engine in engines:
+            completed = subprocess.run(
+                [engine, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(script)],
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn(
+                "LAN_INPUT_PROVISIONING_PRIMITIVES_OK", completed.stdout,
+            )
 
     @unittest.skipUnless(os.name == "nt", "C# processor qualification is Windows-only")
     def test_processor_has_cross_language_dedup_recovery_and_lease_proofs(self) -> None:

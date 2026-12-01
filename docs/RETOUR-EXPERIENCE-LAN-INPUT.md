@@ -54,6 +54,16 @@ transaction et une intention `Stop` durable prioritaire. Les tests reproduisent
 le crash après démarrage du candidat et interdisent toute résurrection pendant
 la récupération.
 
+Le premier essai d'installation a aussi révélé que les artefacts qualifiés
+étaient encore volontairement isolés sur le Bureau et qu'aucun runtime stable
+n'existait sous LOCALAPPDATA. Plutôt que de copier manuellement les fichiers, un
+provisionneur distinct a été introduit. Ses contre-revues ont imposé quatre
+gardes supplémentaires : chemin canonique exact et marqueur d'appartenance avant
+toute suppression, verrou partagé sans bypass, ACL effectives relues après le
+move, et snapshot de configuration dont les mêmes octets sont hashés, validés et
+installés. L'activation et le commit final restent sous le verrou du gestionnaire
+afin qu'un `Stop` concurrent ne puisse jamais être effacé.
+
 La reprise du 1 décembre a révélé une autre cause de routage erroné : le script
 de délégation historique n'acceptait que l'alias `MonOrdinateur`, alors que la
 cible du chantier est `DESKTOP-NPIHO8K`. Cet alias a été pris à tort pour la

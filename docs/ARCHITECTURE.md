@@ -496,3 +496,11 @@ transaction de mise à jour mémorise si le runtime précédent était actif ou
 arrêté. Une intention `Stop` durable domine toujours ce snapshot, y compris si
 le gestionnaire tombe après le démarrage du candidat : la récupération remet le
 binaire précédent en place mais ne redémarre jamais contre l'arrêt demandé.
+
+Le premier provisioning est séparé du cycle de vie courant. Il construit un
+répertoire staging au chemin LOCALAPPDATA canonique, avec ACL explicites et
+protégées, transforme uniquement les chemins état/arrêt d'un snapshot de config
+hashé, initialise le ledger, puis déplace le répertoire atomiquement. Le
+provisionneur et le gestionnaire utilisent le même verrou ; l'activation est une
+opération normale du gestionnaire qui refuse un `Stop` plus récent et committe
+l'état de provisioning seulement après readiness et concordance des hashes.

@@ -8,7 +8,17 @@ param(
     [string]$ConfigPath = "$env:LOCALAPPDATA\MousseControler\LanInputQualification\agent.json",
     [string]$TaskName = 'MousseControler-LanInput-Qualification',
     [Parameter(DontShow)][ValidateRange(1, 30)]
-    [int]$ReadinessTimeoutSeconds = 10
+    [int]$ReadinessTimeoutSeconds = 10,
+    [Parameter(DontShow)]
+    [switch]$RequireNoManagerStopIntent,
+    [Parameter(DontShow)]
+    [string]$ExpectedExecutableSha256,
+    [Parameter(DontShow)]
+    [string]$ExpectedConfigSha256,
+    [Parameter(DontShow)]
+    [string]$ProvisionCommitStatePath,
+    [Parameter(DontShow)]
+    [string]$ProvisionTransactionId
 )
 
 $ErrorActionPreference = 'Stop'
@@ -647,11 +657,70 @@ function Get-Status {
     }
 }
 
-$managerLock = Enter-ManagerOperationLock `
-    ($executable + '.lan-input-manager.lock')
+function Get-ProvisionStatePath {
+    return [IO.Path]::GetDirectoryName($executable) + '.provision.json'
+}
+
+function Assert-NoIncompleteProvision {
+    if (Test-Path -LiteralPath (Get-ProvisionStatePath) -PathType Leaf) {
+        throw 'Incomplete LAN input provisioning requires provisioner Recover or authorized Start'
+    }
+}
+
+function Read-AuthorizedProvisionState {
+    if (-not $ProvisionCommitStatePath -or
+            -not $ProvisionTransactionId -or
+            -not $ExpectedExecutableSha256 -or
+            -not $ExpectedConfigSha256) {
+        throw 'Provision commit requires state, transaction and expected hashes'
+    }
+    $expectedStatePath = Get-ProvisionStatePath
+    $commitPath = [IO.Path]::GetFullPath($ProvisionCommitStatePath)
+    if (-not [string]::Equals(
+            $commitPath, $expectedStatePath,
+            [StringComparison]::OrdinalIgnoreCase) -or
+            -not (Test-Path -LiteralPath $commitPath -PathType Leaf)) {
+        throw 'Provision commit state path is invalid'
+    }
+    $state = Get-Content -Raw -LiteralPath $commitPath | ConvertFrom-Json
+    if ($state.schema -ne 'mousse-lan-input-provision-v1' -or
+            $state.phase -ne 'INSTALLED' -or
+            [string]$state.transaction_id -ne $ProvisionTransactionId -or
+            [string]$state.artifact_sha256 -ne
+                $ExpectedExecutableSha256.ToUpperInvariant() -or
+            [string]$state.installed_config_sha256 -ne
+                $ExpectedConfigSha256.ToUpperInvariant()) {
+        throw 'Provision commit state does not match the activated runtime'
+    }
+    return $state
+}
+
+function Assert-ProvisionStartAuthorized {
+    $stateExists = Test-Path -LiteralPath (Get-ProvisionStatePath) -PathType Leaf
+    $commitRequested = $ProvisionCommitStatePath -or $ProvisionTransactionId
+    if ($stateExists) {
+        $null = Read-AuthorizedProvisionState
+    }
+    elseif ($commitRequested) {
+        throw 'Provision commit was requested without provisioning state'
+    }
+}
+
+function Commit-ProvisionState {
+    if (-not $ProvisionCommitStatePath -and -not $ProvisionTransactionId) {
+        return
+    }
+    $null = Read-AuthorizedProvisionState
+    [IO.File]::Delete([IO.Path]::GetFullPath($ProvisionCommitStatePath))
+}
+
+$managerLockPath = Join-Path ([IO.Path]::GetTempPath()) `
+    ($TaskName + '.manager.lock')
+$managerLock = Enter-ManagerOperationLock $managerLockPath
 try {
 switch ($Action) {
     'Initialize' {
+        Assert-NoIncompleteProvision
         if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
             throw 'LAN input qualification executable not found'
         }
@@ -679,6 +748,7 @@ switch ($Action) {
         Get-Status | ConvertTo-Json -Depth 4
     }
     'Start' {
+        Assert-ProvisionStartAuthorized
         if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
             throw 'LAN input qualification executable not found'
         }
@@ -691,6 +761,20 @@ switch ($Action) {
         if (-not (Test-DurableSafeState $config)) {
             throw 'Qualification journal is missing, invalid, or risky; explicit initialization or recovery is required'
         }
+        if ($ExpectedExecutableSha256) {
+            if ($ExpectedExecutableSha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
+                    (Get-FileHash -Algorithm SHA256 -LiteralPath $executable).Hash -ne
+                        $ExpectedExecutableSha256.ToUpperInvariant()) {
+                throw 'Qualification executable does not match the expected hash'
+            }
+        }
+        if ($ExpectedConfigSha256) {
+            if ($ExpectedConfigSha256 -notmatch '^[A-Fa-f0-9]{64}$' -or
+                    (Get-FileHash -Algorithm SHA256 -LiteralPath $configFile).Hash -ne
+                        $ExpectedConfigSha256.ToUpperInvariant()) {
+                throw 'Qualification config does not match the expected hash'
+            }
+        }
         $existing = Get-ManagedTask
         if ($existing) {
             Request-GracefulStop $config
@@ -700,8 +784,11 @@ switch ($Action) {
         elseif ((Get-AgentProcesses).Count -gt 0) {
             throw 'Refusing to start beside an unmanaged qualification agent process'
         }
-        Register-AndStartQualificationTask $config $true
-        Get-Status | ConvertTo-Json -Depth 4
+        Register-AndStartQualificationTask $config `
+            (-not $RequireNoManagerStopIntent)
+        $startStatus = Get-Status | ConvertTo-Json -Depth 4
+        Commit-ProvisionState
+        $startStatus
     }
     'Status' {
         Get-Status | ConvertTo-Json -Depth 4
@@ -725,6 +812,7 @@ switch ($Action) {
         Get-Status | ConvertTo-Json -Depth 4
     }
     'Update' {
+        Assert-NoIncompleteProvision
         if (-not $ArtifactPath) { throw '-ArtifactPath is required for Update' }
         $artifact = [IO.Path]::GetFullPath($ArtifactPath)
         if (-not (Test-Path -LiteralPath $artifact -PathType Leaf) -or
@@ -805,6 +893,7 @@ switch ($Action) {
         }
     }
     'RecoverUpdate' {
+        Assert-NoIncompleteProvision
         $config = Read-QualificationConfig
         $updateState = $executable + '.lan-input-update.json'
         Recover-LanInputUpdate $config $updateState
@@ -813,5 +902,5 @@ switch ($Action) {
 }
 }
 finally {
-    $managerLock.Dispose()
+    if ($managerLock) { $managerLock.Dispose() }
 }

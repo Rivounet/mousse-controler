@@ -159,6 +159,9 @@ La porte logicielle spécifique doit réussir avant tout déploiement cible :
   les crashs après remplacement candidat et après rollback avec `.swap`
   résiduel, l'installation depuis un état arrêté, la contention du verrou du
   gestionnaire et un `Stop` durable entre readiness candidat et commit ;
+- harness de provisioning sous PowerShell 7 et 5.1 : snapshot config
+  octet/hash unique, modèles ACL user+SYSTEM protégés, marqueur d'appartenance
+  et refus d'une suppression avec identifiant de transaction différent ;
 - fault injection du démarrage sans backend, de l'échec juste après inscription
   de la tâche et de l'échec de probe readiness : chaque cas doit sortir non-zéro
   sans tâche/processus résiduel, ou produire explicitement `RECOVERY_REQUIRED` ;
