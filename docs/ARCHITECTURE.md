@@ -439,3 +439,54 @@ l'arrêt HOGP avec des délais bornés. Si l'arrêt protocolaire HOGP expire, la
 séquence reste `CANCELLED`, mais le runtime est considéré non réutilisable et la
 procédure qualifiée redémarre la tâche. Le registre anti-rejeu persiste ce
 redémarrage et refuse l'ancien identifiant.
+
+## Qualification LAN input — branche dédiée
+
+Le nouveau transport conserve les couches métier existantes. `MouseController`,
+`ActionExecutor`, trajectoires et séquences ne connaissent ni HTTPS ni Windows.
+`RemoteInputTransport` implémente la frontière de transport du contrôleur et
+délègue à un `RemoteInputBroker`. Le broker possède l'unique lane synchrone,
+signe l'enveloppe, la remet uniquement à l'agent configuré et corrèle le
+résultat. `PositionReceiver` reste l'adaptateur HTTPS/HMAC ; il ne rend l'agent
+disponible qu'après validation complète de sa télémétrie.
+
+Sur la cible, trois responsabilités restent séparées :
+
+- `PositionAgent.cs` orchestre la boucle sortante et corrèle la réponse HTTPS ;
+- `RemoteInputProcessor` valide le contrat, l'identité, le TTL et le journal
+  write-ahead, sans dépendre de l'API réseau ;
+- `WindowsMouseAdapter` traduit uniquement les primitives validées en
+  mouvements relatifs, transitions de cinq boutons et molette verticale.
+
+Le cycle nominal est : position authentifiée avec `agent_instance_id`, commande
+signée dans la réponse, journal `EXECUTING`, injection locale, journal `FINAL`,
+résultat dans le POST suivant, puis effacement du résultat à reporter après le
+HTTP 202 corrélé. Une réponse perdue redélivre la même identité ; le ledger rend
+cette redélivrance idempotente. Un crash entre journal et injection, pendant
+l'injection ou avant le journal final produit `UNKNOWN` au redémarrage et ne
+réexécute jamais la commande.
+
+Le ledger n'est jamais auto-créé par le runtime : un premier provisioning
+explicite le crée sous verrou exclusif, puis le fichier `.lock` reste le témoin
+d'un historique. Un journal absent ou corrompu après exploitation déclenche un
+relâchement conservateur des cinq boutons uniquement si la session console et
+le bureau d'entrée sont encore ceux de l'agent, écrit un reçu durable et arrête
+le runtime en NO-GO. Deux processus ne peuvent partager le même ledger.
+
+La priorité est `release > input > capture`. L'arrêt ferme d'abord les APIs
+locales d'admission, préempte la commande en attente, conserve le serveur de
+position le temps de la libération, puis ferme ce dernier. Le watchdog cible est
+indépendant du réseau et libère les boutons après le bail configuré même si le
+POST HTTPS reste bloqué. La production HOGP reste la valeur par défaut et ne
+partage ni instance de qualification ni activation implicite avec ce mode.
+Le bail expiré place la cible en quarantaine persistante ; seul un `release`
+signé peut rouvrir la lane. L'état authentifié expose boutons et quarantaine au
+backend, qui force aussi cette réconciliation après changement d'instance.
+
+La garde d'exécution revalide, immédiatement avant `SendInput`, la session du
+processus, la session console active, le bureau d'entrée et l'absence de demande
+d'arrêt. Une garde distincte de relâchement ignore l'arrêt mais conserve les
+trois vérifications Windows. `Stop`, `Update` et `RecoverUpdate` partagent le
+même arrêt prouvé. Un démarrage n'est `READY` qu'après chargement exclusif du
+journal et un POST HTTPS authentifié, attestés par un marqueur frais lié au PID,
+à l'instance, à la session et au SHA du binaire.

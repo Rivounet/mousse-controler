@@ -346,3 +346,51 @@ Windows prévue pour attendre indéfiniment et reprendre dès disponibilité.
 **Conséquence :** le cycle radio ne déclenche ni nouvel appairage ni boucle de
 découverte GATT. Les transitions `Closed` puis `Active` sont journalisées et la
 reprise `Active` constitue la preuve de reconnexion de la même session maintenue.
+
+## D-078 — Transport LAN sortant et injection locale pour la qualification (1 décembre 2026)
+
+**Décision :** pour la nouvelle qualification uniquement, abandonner l'exigence
+de périphérique HID natif côté cible et réutiliser le POST HTTPS sortant du
+`PositionAgent` comme voie bidirectionnelle requête/réponse. Le backend remet au
+plus une commande souris signée dans la réponse de position ; l'agent cible
+l'exécute dans sa session interactive par un adaptateur Windows `SendInput`, puis
+retourne le résultat dans le POST suivant. Aucun port entrant, WebSocket cible,
+pilote virtuel, service SYSTEM ou nouveau transport Bluetooth n'est introduit.
+
+**Isolation :** `transport_kind` reste `hogp` par défaut. `lan_input` exige une
+configuration explicite et une identité d'agent existante. Le code HOGP, son
+package et la production restent intacts et inactifs pendant ce chantier. Le
+code d'injection est isolé dans `RemoteInput.cs` ; le protocole et le journal ne
+dépendent pas de l'API Windows.
+
+**Sûreté :** chaque commande couvre par HMAC l'époque backend, sa séquence, son
+UUID, l'instance et la session cibles, le TTL et le masque de boutons attendu.
+Une seule commande peut être en vol. Le journal cible persiste `EXECUTING` avant
+l'appel système et transforme un redémarrage ambigu en `UNKNOWN` sans réexécuter.
+Un résultat `EXECUTED` doit confirmer le masque attendu. L'arrêt préempte
+l'attente d'acquittement et donne priorité à `release`; un watchdog cible libère
+localement tout bouton à expiration d'un bail monotone. Les demandes de capture
+sont retenues tant qu'une commande d'entrée est livrée.
+
+Le bail expiré place durablement la cible en quarantaine : aucune commande autre
+que `release` ne peut réappliquer un bouton avant la réconciliation. Chaque POST
+authentifié publie aussi l'état des boutons et cette quarantaine ; un changement
+d'instance pendant un maintien devient une faute de sûreté côté backend. Le
+journal est provisionné explicitement, verrouillé par un unique processus et ne
+peut être recréé si un historique existe. S'il manque ou est corrompu, la cible
+tente un `release` conservateur des cinq boutons, écrit un reçu durable puis
+reste en NO-GO.
+
+L'injection revalide immédiatement la session console active, le bureau d'entrée
+et l'absence de demande d'arrêt. Le relâchement de sûreté utilise une garde
+séparée qui ignore la demande d'arrêt mais exige toujours la bonne session et le
+bon bureau. L'arrêt et la mise à jour LAN ne désenregistrent la tâche qu'après
+code de sortie réussi et preuve durable `buttons=0/risk=0`; l'updater générique
+est interdit pour cette tâche.
+
+**Limites :** `SendInput` reste soumis à UIPI : une instance de niveau
+d'intégrité normal ne contrôle ni l'écran sécurisé UAC ni une application de
+niveau supérieur. Ces surfaces sont hors qualification. Un retour `EXECUTED`
+prouve l'acceptation complète par `SendInput`, pas l'effet métier dans
+l'application ; la position réelle demeure l'observation indépendante pour les
+déplacements confirmés.

@@ -1,0 +1,112 @@
+import os
+from pathlib import Path
+import subprocess
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+MANAGER = ROOT / "scripts" / "target" / "Manage-LanInputQualificationAgent.ps1"
+
+
+class RemoteInputAgentContractTests(unittest.TestCase):
+    def test_agent_contract_is_explicitly_opt_in_and_outbound_only(self) -> None:
+        agent = (ROOT / "src" / "position-agent" / "PositionAgent.cs").read_text(
+            encoding="utf-8",
+        )
+        remote = (ROOT / "src" / "position-agent" / "RemoteInput.cs").read_text(
+            encoding="utf-8",
+        )
+        self.assertIn("EnableRemoteInput", agent)
+        self.assertIn("RemoteInputStatePath", agent)
+        self.assertIn("input_command", agent)
+        self.assertIn("input_result", agent)
+        self.assertIn("input_lease", agent)
+        self.assertIn("input_safety_event", agent)
+        self.assertIn("input_state", agent)
+        self.assertIn("MaximumResponseBytes", agent)
+        self.assertIn("ReadBoundedResponse", agent)
+        self.assertNotIn("HttpListener", remote)
+        self.assertNotIn("TcpListener", remote)
+        self.assertNotIn("WindowsInput", remote)
+        self.assertIn("SendInput", remote)
+        self.assertIn("FileOptions.WriteThrough", remote)
+        self.assertIn("RECOVERED_INDETERMINATE", remote)
+        self.assertIn("LEASE_EXPIRED", remote)
+        self.assertIn("RenewLease", remote)
+        self.assertIn("AcquireExclusiveLock", remote)
+        self.assertIn("SAFETY_QUARANTINED", remote)
+        self.assertIn("RemoteInputRecoveryRequiredException", remote)
+        self.assertIn("safetyReleaseGuard", remote)
+        self.assertIn("RemoteInputOwnershipException", remote)
+        self.assertIn("COMMAND_EXPIRED", remote)
+
+    def test_qualification_task_is_distinct_limited_and_persistent(self) -> None:
+        manager = MANAGER.read_text(encoding="utf-8")
+        self.assertIn("MousseControler-LanInput-Qualification", manager)
+        self.assertIn("EnableRemoteInput -ne $true", manager)
+        self.assertIn("-LogonType Interactive -RunLevel Limited", manager)
+        self.assertIn("New-ScheduledTaskTrigger -AtLogOn", manager)
+        self.assertIn("journal_exists", manager)
+        self.assertIn("journal_safe", manager)
+        self.assertIn("Get-ScheduledTaskInfo", manager)
+        self.assertIn("LastTaskResult", manager)
+        self.assertIn("--initialize-remote-input-state", manager)
+        self.assertIn("Test-DurableSafeState", manager)
+        self.assertIn("'Update'", manager)
+        self.assertIn("Write-UpdateState", manager)
+        self.assertIn("Register-AndStartQualificationTask", manager)
+        self.assertIn("RecoverUpdate", manager)
+        self.assertIn("Test-FreshReadiness", manager)
+        self.assertIn("Test-QualificationReady $config 0 $beforeHash", manager)
+        self.assertGreaterEqual(manager.count("Assert-NoIncompleteUpdate"), 4)
+        self.assertIn("mousse-remote-input-ready-v1", manager)
+        self.assertIn("Get-FileHash -Algorithm SHA256", manager)
+        self.assertIn("Refusing to manage an unrelated scheduled task", manager)
+        self.assertIn("Request-GracefulStop", manager)
+        self.assertIn("RemoteInputStopRequestPath", manager)
+        self.assertIn("unexpected principal or trigger", manager)
+        self.assertIn("multiple qualification agent processes", manager)
+        self.assertNotIn("RunLevel Highest", manager)
+        self.assertNotIn("Remove-Item", manager)
+
+        generic_updater = (
+            ROOT / "scripts" / "target" / "Update-InteractivePositionAgent.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn("LAN input qualification updates must use", generic_updater)
+        self.assertIn("managedConfig.EnableRemoteInput", generic_updater)
+
+    @unittest.skipUnless(os.name == "nt", "C# processor qualification is Windows-only")
+    def test_processor_has_cross_language_dedup_recovery_and_lease_proofs(self) -> None:
+        completed = subprocess.run(
+            [
+                "pwsh", "-NoProfile", "-File",
+                str(ROOT / "scripts" / "qualification" /
+                    "Test-RemoteInputProcessor.ps1"),
+            ],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("REMOTE_INPUT_PROCESSOR_TESTS_OK", completed.stdout)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell update harness is Windows-only")
+    def test_lan_input_update_crash_recovery_on_windows_powershell(self) -> None:
+        powershell = Path(os.environ["SystemRoot"]) / "System32" / \
+            "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        completed = subprocess.run(
+            [
+                str(powershell), "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(ROOT / "scripts" / "qualification" /
+                    "Test-LanInputUpdatePrimitives.ps1"),
+            ],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertIn("LAN_INPUT_UPDATE_PRIMITIVES_OK", completed.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

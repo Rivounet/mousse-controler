@@ -12,6 +12,7 @@ import socket
 import ssl
 import threading
 import time
+import uuid
 from typing import Any
 
 from .feedback import FeedbackSnapshot, PositionSnapshot, PositionStore
@@ -180,10 +181,13 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
 
 class PositionReceiver:
-    def __init__(self, store: PositionStore, verifier: HmacVerifier, capture_broker: Any | None = None):
+    def __init__(self, store: PositionStore, verifier: HmacVerifier,
+                 capture_broker: Any | None = None,
+                 remote_input_broker: Any | None = None):
         self.store = store
         self.verifier = verifier
         self.capture_broker = capture_broker
+        self.remote_input_broker = remote_input_broker
         self._lock = threading.Lock()
         self._last_received_monotonic: float | None = None
         self._interarrival_ms: deque[float] = deque(maxlen=2048)
@@ -242,6 +246,31 @@ class PositionReceiver:
             raise ValueError("measurement timestamp outside allowed window")
         if payload.get("session_active") is False:
             raise ValueError("agent session is not interactive")
+        session_id = int(payload["session_id"])
+        if session_id <= 0:
+            raise ValueError("agent session is not interactive")
+        agent_instance_id = ""
+        input_buttons_mask = 0
+        if self.remote_input_broker is not None:
+            try:
+                agent_instance_id = str(uuid.UUID(str(payload["agent_instance_id"])))
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                raise ValueError("remote input agent instance is invalid") from exc
+            input_state = payload.get("input_state")
+            if not isinstance(input_state, dict) or set(input_state) != {
+                "schema", "agent_instance_id", "session_id", "buttons_mask", "phase",
+                "safety_quarantined",
+            }:
+                raise ValueError("remote input agent state is invalid")
+            if (input_state["schema"] != "mousse-remote-input-runtime-state-v1" or
+                    input_state["agent_instance_id"] != agent_instance_id or
+                    input_state["session_id"] != session_id or
+                    input_state["phase"] not in ("IDLE", "EXECUTING", "FINAL") or
+                    type(input_state["buttons_mask"]) is not int or
+                    not 0 <= input_state["buttons_mask"] <= 0x1F or
+                    type(input_state["safety_quarantined"]) is not bool):
+                raise ValueError("remote input agent state is inconsistent")
+            input_buttons_mask = input_state["buttons_mask"]
         displays_payload = payload.get("displays")
         if not isinstance(displays_payload, list) or not displays_payload:
             raise ValueError("display topology is missing")
@@ -253,12 +282,26 @@ class PositionReceiver:
             x=int(payload["x"]),
             y=int(payload["y"]),
             sequence=sequence,
-            session_id=int(payload["session_id"]),
+            session_id=session_id,
             topology_generation=str(payload["topology_generation"]),
             observed_at_unix_ms=observed,
             received_monotonic=received_monotonic,
         )
         self.store.update(snapshot, topology)
+        if self.remote_input_broker is not None:
+            self.remote_input_broker.observe_agent(
+                key_id, session_id, agent_instance_id, input_buttons_mask,
+                input_state["safety_quarantined"],
+            )
+            if ("input_safety_event" in payload and
+                    payload["input_safety_event"] is not None):
+                self.remote_input_broker.accept_safety_event(
+                    key_id, payload["input_safety_event"],
+                )
+            if "input_result" in payload and payload["input_result"] is not None:
+                self.remote_input_broker.accept_result(
+                    key_id, payload["input_result"],
+                )
         with self._lock:
             if self._last_received_monotonic is not None:
                 self._interarrival_ms.append((received_monotonic - self._last_received_monotonic) * 1000.0)
@@ -274,6 +317,16 @@ class PositionReceiver:
         if self.capture_broker is None:
             return None
         return self.capture_broker.next_request()
+
+    def next_input_command(self, key_id: str) -> dict[str, Any] | None:
+        if self.remote_input_broker is None:
+            return None
+        return self.remote_input_broker.next_command(key_id)
+
+    def next_input_lease(self, key_id: str) -> dict[str, Any] | None:
+        if self.remote_input_broker is None:
+            return None
+        return self.remote_input_broker.next_lease(key_id)
 
     def accept_capture(self, headers: Any, body: bytes, path: str = "/v1/capture") -> dict[str, Any]:
         if self.capture_broker is None:
@@ -431,9 +484,23 @@ def handler_factory(receiver: PositionReceiver):
                 body = self._read_exact_body(length)
                 if self.path == "/v1/position":
                     accepted = receiver.accept(self.headers, body, self.path)
+                    input_command = receiver.next_input_command(
+                        self.headers.get("X-Agent-Key", ""),
+                    )
+                    input_lease = (
+                        None if input_command is not None
+                        else receiver.next_input_lease(
+                            self.headers.get("X-Agent-Key", ""),
+                        )
+                    )
                     response_body = {
                         "accepted_seq": accepted,
-                        "capture_request": receiver.next_capture_request(),
+                        "capture_request": (
+                            None if input_command is not None or input_lease is not None
+                            else receiver.next_capture_request()
+                        ),
+                        "input_command": input_command,
+                        "input_lease": input_lease,
                     }
                 else:
                     response_body = {"capture": receiver.accept_capture(self.headers, body, self.path)}

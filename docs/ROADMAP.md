@@ -1,5 +1,20 @@
 # Roadmap — Mousse-controler
 
+## État au 1 décembre 2026 — qualification LAN input
+
+- Nouvelle branche dédiée issue de `origin/main` courant ; production HOGP
+  préservée et inactive pour ce chantier.
+- Transport retenu : réponse HTTPS/HMAC du polling cible, sans port entrant ;
+  injection locale isolée derrière `IRemoteInputAdapter`.
+- Implémentation logicielle et preuves hermétiques en cours : lane unique,
+  instance/session, journal write-ahead, non-rejeu, arrêt prioritaire et bail de
+  libération.
+- Prochaines portes : suite logicielle restreinte complète, revue cumulative,
+  préparation des instances de qualification, délégation Codex cible, puis
+  consentement immédiat avant la première injection réelle.
+- Persistance après redémarrage et mise à jour, performances et comportement
+  réel restent non prouvés ; aucun GO matériel ou produit n'est déclaré.
+
 ## État au 27 novembre 2026 — convergence architecturale
 
 - Robustesse R0–R5 intégrée ; R6 documentaire consolidé.

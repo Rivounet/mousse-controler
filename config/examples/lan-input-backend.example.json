@@ -1,0 +1,21 @@
+{
+  "transport_kind": "lan_input",
+  "remote_input_agent_key_id": "target-agent",
+  "remote_input_command_timeout_seconds": 3.0,
+  "remote_input_command_ttl_ms": 2000,
+  "remote_input_agent_max_age_seconds": 2.0,
+  "remote_input_lease_duration_ms": 750,
+  "remote_input_startup_timeout_seconds": 10.0,
+  "agent_keys_dpapi": {
+    "target-agent": "GENERATE_WITH_THE_EXISTING_DPAPI_PROVISIONING_FLOW"
+  },
+  "command_token_dpapi": "GENERATE_WITH_THE_EXISTING_DPAPI_PROVISIONING_FLOW",
+  "position_bind": "PRIVATE_BACKEND_ADDRESS",
+  "position_port": 8765,
+  "command_port": 18766,
+  "event_port": 18767,
+  "tls_certificate": "ABSOLUTE_PATH_TO_QUALIFICATION_CERTIFICATE",
+  "tls_private_key": "ABSOLUTE_PATH_TO_QUALIFICATION_PRIVATE_KEY",
+  "capture_directory": "ABSOLUTE_PATH_TO_QUALIFICATION_CAPTURES",
+  "action_journal": "ABSOLUTE_PATH_TO_QUALIFICATION_ACTION_JOURNAL"
+}

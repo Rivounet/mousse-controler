@@ -17,6 +17,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:MaximumRestoreAttempts = 2
 
+if ($TaskName -eq 'MousseControler-LanInput-Qualification') {
+    throw 'LAN input qualification updates must use Manage-LanInputQualificationAgent.ps1 -Action Update'
+}
+
 if ($FaultInjectionPhase -ne 'None' -and
         $env:MC_POSITION_AGENT_TRANSACTION_TEST -ne '1') {
     throw 'Fault injection is restricted to the isolated transaction test harness'
@@ -257,6 +261,28 @@ function Restore-PreservedCurrent(
 }
 
 $managed = Get-ManagedTask
+$configMatch = [regex]::Match(
+    $managed.Arguments, '^--config\s+(?:"([^"]+)"|(\S+))$'
+)
+if ($configMatch.Success) {
+    $configArgument = if ($configMatch.Groups[1].Success) {
+        $configMatch.Groups[1].Value
+    } else { $configMatch.Groups[2].Value }
+    $managedConfigPath = [IO.Path]::GetFullPath($configArgument)
+    if (-not (Test-Path -LiteralPath $managedConfigPath -PathType Leaf)) {
+        throw 'Managed PositionAgent config is unavailable; refusing unclassified update'
+    }
+    try {
+        $managedConfig = Get-Content -Raw -LiteralPath $managedConfigPath | ConvertFrom-Json
+    }
+    catch {
+        throw 'Managed PositionAgent config is unreadable; refusing unclassified update'
+    }
+    if (@($managedConfig.PSObject.Properties.Name) -contains 'EnableRemoteInput' -and
+            $managedConfig.EnableRemoteInput -eq $true) {
+        throw 'LAN input qualification updates must use Manage-LanInputQualificationAgent.ps1 -Action Update'
+    }
+}
 $backup = "$($managed.Target).mc-mouse-actions.previous"
 $statePath = "$($managed.Target).mc-update-state.json"
 $beforeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $managed.Target).Hash

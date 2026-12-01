@@ -7,7 +7,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'out\PositionAgent' }
-$source = Join-Path $root 'src\position-agent\PositionAgent.cs'
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $root 'src\position-agent') `
+    -Filter '*.cs' -File | Sort-Object Name | ForEach-Object FullName)
 $manifest = Join-Path $root 'src\position-agent\PositionAgent.manifest'
 . (Join-Path $PSScriptRoot 'Resolve-BuildTools.ps1')
 $tools = Resolve-MousseBuildTools -RequireWindowsSdk
@@ -22,7 +23,7 @@ $executable = Join-Path $output 'PositionAgent.exe'
     "/reference:$($tools.Runtime)" "/reference:$($tools.InteropRuntime)" `
     "/reference:$($tools.SystemRuntime)" "/reference:$($tools.WindowsMetadata)" `
     "/reference:$($tools.UniversalContract)" "/reference:$($tools.FoundationContract)" `
-    $source
+    $sources
 if ($LASTEXITCODE -ne 0) { throw "PositionAgent compilation failed: $LASTEXITCODE" }
 Copy-Item -LiteralPath (Join-Path $root 'src\position-agent\agent.example.json') -Destination $output -Force
 $hash = Get-FileHash -Algorithm SHA256 -LiteralPath $executable

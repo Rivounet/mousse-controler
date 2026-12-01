@@ -21,6 +21,7 @@ from .controller import MouseController, PositionStore
 from .dpapi import protect, unprotect
 from .event_server import make_event_server
 from .position_server import PositionReceiver, make_https_server
+from .remote_input import RemoteInputBroker, RemoteInputTransport
 from .orchestration import OperationCoordinator
 from .security import HmacVerifier
 from .transport import NativeHogpTransport
@@ -100,7 +101,7 @@ class _RuntimeLifecycle:
                 "maintenance thread join",
                 lambda: join_bounded(self.maintenance, "maintenance thread"),
             )
-        for entry in reversed(self.servers):
+        def close_server(entry: dict[str, object]) -> None:
             name = str(entry["name"])
             server = entry["server"]
             thread = entry["thread"]
@@ -113,8 +114,20 @@ class _RuntimeLifecycle:
                     ),
                 )
             attempt(f"{name} server_close", lambda current=server: current.server_close())
+
+        # Stop ingress first, but keep the target's outbound position channel
+        # alive until actions and held buttons have been cancelled/released.
+        position_entries = [
+            entry for entry in reversed(self.servers)
+            if entry["name"] == "position-https"
+        ]
+        for entry in reversed(self.servers):
+            if entry["name"] != "position-https":
+                close_server(entry)
         attempt("actions close", self.actions.close)
         attempt("controller emergency_stop", self.controller.emergency_stop)
+        for entry in position_entries:
+            close_server(entry)
         if isinstance(self.command_token, bytearray):
             self.command_token[:] = b"\0" * len(self.command_token)
         for secret in self.keys.values():
@@ -141,6 +154,7 @@ class RuntimeAssembly:
     config: dict[str, Any]
     store: PositionStore
     receiver: PositionReceiver
+    remote_input_broker: RemoteInputBroker | None
     transport: Any
     controller: MouseController
     capture_broker: CaptureBroker
@@ -183,14 +197,42 @@ def build_runtime(
         max_bytes=int(config.get("capture_max_bytes", 16 * 1024 * 1024)),
         max_total_bytes=int(config.get("capture_max_total_bytes", 512 * 1024 * 1024)),
     )
-    receiver = PositionReceiver(store, HmacVerifier(keys), capture_broker)
-    transport = selected.transport(
-        Path(config["hogp_executable"]),
-        startup_timeout=float(config.get("hogp_startup_timeout_seconds", 15.0)),
-        command_timeout=float(config.get("hogp_command_timeout_seconds", 3.0)),
-        stop_timeout=float(config.get("hogp_stop_timeout_seconds", 3.0)),
-        termination_timeout=float(config.get("hogp_termination_timeout_seconds", 2.0)),
-        authorized_client_sha256=config.get("hogp_authorized_client_sha256"),
+    transport_kind = config.get("transport_kind", "hogp")
+    if transport_kind not in ("hogp", "lan_input"):
+        raise ValueError("transport_kind must be 'hogp' or 'lan_input'")
+    remote_input_broker: RemoteInputBroker | None = None
+    if transport_kind == "lan_input":
+        remote_agent_key = config.get("remote_input_agent_key_id")
+        if not isinstance(remote_agent_key, str) or remote_agent_key not in keys:
+            raise ValueError(
+                "remote_input_agent_key_id must identify a configured agent key"
+            )
+        remote_input_broker = RemoteInputBroker(
+            remote_agent_key,
+            keys[remote_agent_key],
+            command_timeout=float(config.get(
+                "remote_input_command_timeout_seconds", 3.0,
+            )),
+            command_ttl_ms=int(config.get("remote_input_command_ttl_ms", 2_000)),
+            agent_max_age=float(config.get(
+                "remote_input_agent_max_age_seconds", 2.0,
+            )),
+            lease_duration_ms=int(config.get(
+                "remote_input_lease_duration_ms", 750,
+            )),
+        )
+        transport = RemoteInputTransport(remote_input_broker)
+    else:
+        transport = selected.transport(
+            Path(config["hogp_executable"]),
+            startup_timeout=float(config.get("hogp_startup_timeout_seconds", 15.0)),
+            command_timeout=float(config.get("hogp_command_timeout_seconds", 3.0)),
+            stop_timeout=float(config.get("hogp_stop_timeout_seconds", 3.0)),
+            termination_timeout=float(config.get("hogp_termination_timeout_seconds", 2.0)),
+            authorized_client_sha256=config.get("hogp_authorized_client_sha256"),
+        )
+    receiver = PositionReceiver(
+        store, HmacVerifier(keys), capture_broker, remote_input_broker,
     )
     controller = MouseController(transport, store)
     command_token = bytearray(selected.unprotect_secret(config["command_token_dpapi"]))
@@ -238,6 +280,7 @@ def build_runtime(
         config=config,
         store=store,
         receiver=receiver,
+        remote_input_broker=remote_input_broker,
         transport=transport,
         controller=controller,
         capture_broker=capture_broker,
@@ -296,15 +339,7 @@ def serve(config_path: Path) -> int:
     lifecycle = runtime.lifecycle
     primary_error: BaseException | None = None
     try:
-        refresh_seconds = _bounded_interval(
-            config, "hogp_reconnect_refresh_seconds", 30.0, 3600.0,
-        )
-        fault_recovery_seconds = _bounded_interval(
-            config, "hogp_fault_recovery_seconds", 5.0, 3600.0,
-        )
-        health_poll_seconds = _bounded_interval(
-            config, "hogp_health_poll_seconds", 30.0, 300.0,
-        )
+        transport_kind = config.get("transport_kind", "hogp")
         controller.start()
         transport.advertise()
         register_runtime_servers(runtime)
@@ -312,54 +347,88 @@ def serve(config_path: Path) -> int:
         for name in ("position-https", "command-loopback", "events-websocket"):
             lifecycle.start_server(name)
 
-        def maintain_hogp() -> None:
-            disconnected_since: float | None = None
-            last_fault_recovery: float | None = None
-            while not lifecycle.stopped.wait(health_poll_seconds):
-                if controller.is_stopped():
-                    return
-                try:
-                    status = transport.status()
-                    subscriber_health = status.get(
-                        "authorized_subscriber", status.get("subscribed", ""),
-                    )
-                    if subscriber_health.lower() == "true":
-                        disconnected_since = None
-                        last_fault_recovery = None
-                        continue
-                    now = time.monotonic()
-                    if disconnected_since is None:
-                        disconnected_since = now
-                    elif now - disconnected_since >= refresh_seconds:
-                        controller.restart_transport()
-                        disconnected_since = time.monotonic()
-                except Exception as exc:
-                    print(f"HOGP reconnect maintenance pending: {exc}", file=sys.stderr, flush=True)
-                    now = time.monotonic()
-                    if (last_fault_recovery is None or
-                            now - last_fault_recovery >= fault_recovery_seconds):
-                        last_fault_recovery = now
-                        try:
-                            controller.restart_transport()
-                            disconnected_since = None
-                        except Exception as recovery_exc:
-                            print(
-                                f"HOGP fault recovery failed: {recovery_exc}",
-                                file=sys.stderr,
-                                flush=True,
-                            )
+        if transport_kind == "lan_input":
+            broker = runtime.remote_input_broker
+            assert broker is not None
+            startup_timeout = _bounded_interval(
+                config, "remote_input_startup_timeout_seconds", 10.0, 60.0,
+            )
+            if not broker.wait_for_agent(startup_timeout):
+                raise RuntimeError(
+                    "remote input target did not complete the startup handshake"
+                )
+            if broker.has_safety_fault():
+                transport.release_all()
 
-        lifecycle.maintenance = threading.Thread(
-            target=maintain_hogp, name="hogp-maintenance", daemon=True,
-        )
-        lifecycle.maintenance.start()
+        if transport_kind == "hogp":
+            refresh_seconds = _bounded_interval(
+                config, "hogp_reconnect_refresh_seconds", 30.0, 3600.0,
+            )
+            fault_recovery_seconds = _bounded_interval(
+                config, "hogp_fault_recovery_seconds", 5.0, 3600.0,
+            )
+            health_poll_seconds = _bounded_interval(
+                config, "hogp_health_poll_seconds", 30.0, 300.0,
+            )
+
+            def maintain_hogp() -> None:
+                disconnected_since: float | None = None
+                last_fault_recovery: float | None = None
+                while not lifecycle.stopped.wait(health_poll_seconds):
+                    if controller.is_stopped():
+                        return
+                    try:
+                        status = transport.status()
+                        subscriber_health = status.get(
+                            "authorized_subscriber", status.get("subscribed", ""),
+                        )
+                        if subscriber_health.lower() == "true":
+                            disconnected_since = None
+                            last_fault_recovery = None
+                            continue
+                        now = time.monotonic()
+                        if disconnected_since is None:
+                            disconnected_since = now
+                        elif now - disconnected_since >= refresh_seconds:
+                            controller.restart_transport()
+                            disconnected_since = time.monotonic()
+                    except Exception as exc:
+                        print(
+                            f"HOGP reconnect maintenance pending: {exc}",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        now = time.monotonic()
+                        if (last_fault_recovery is None or
+                                now - last_fault_recovery >= fault_recovery_seconds):
+                            last_fault_recovery = now
+                            try:
+                                controller.restart_transport()
+                                disconnected_since = None
+                            except Exception as recovery_exc:
+                                print(
+                                    f"HOGP fault recovery failed: {recovery_exc}",
+                                    file=sys.stderr,
+                                    flush=True,
+                                )
+
+            lifecycle.maintenance = threading.Thread(
+                target=maintain_hogp, name="hogp-maintenance", daemon=True,
+            )
+            lifecycle.maintenance.start()
 
         def stop_handler(signum, frame):
             lifecycle.stopped.set()
 
         signal.signal(signal.SIGINT, stop_handler)
         signal.signal(signal.SIGTERM, stop_handler)
-        print("Mousse controller ready; GATT advertising active.", flush=True)
+        if transport_kind == "hogp":
+            print("Mousse controller ready; GATT advertising active.", flush=True)
+        else:
+            print(
+                "Mousse controller ready; outbound-polled LAN input active.",
+                flush=True,
+            )
         print(f"Position HTTPS: {config['position_bind']}:{config['position_port']}", flush=True)
         print(f"Command API: 127.0.0.1:{config.get('command_port', 8766)}", flush=True)
         print(f"Action events: ws://127.0.0.1:{config.get('event_port', 8767)}/v1/events", flush=True)

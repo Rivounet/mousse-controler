@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 import socket
 import tempfile
+import threading
 import time
 import unittest
+import uuid
 
 from mousse_controler.app import (
     RuntimeFactories,
@@ -17,8 +19,10 @@ from mousse_controler.app import (
 from mousse_controler.command_server import make_command_server
 from mousse_controler.event_server import EventWebSocketServer
 from mousse_controler.position_server import BoundedThreadingHTTPServer, handler_factory
+from mousse_controler.remote_input import RESULT_SCHEMA, RemoteInputTransport
 from mousse_controler.security import sign
 from mousse_controler.transport import SimulatedHidTransport
+from tests.support.waiting import wait_until
 
 
 AGENT_SECRET = b"hermetic-agent-secret"
@@ -302,6 +306,125 @@ class RuntimeCompositionSystemTests(unittest.TestCase):
                 event[0] in {"move", "buttons", "scroll"}
                 for event in runtime.transport.events
             ))
+
+    def test_lan_input_composition_uses_outbound_poll_without_hogp_engine(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path = root / "config.json"
+            config_path.write_text(json.dumps({
+                "transport_kind": "lan_input",
+                "remote_input_agent_key_id": "system-agent",
+                "agent_keys_dpapi": {"system-agent": "agent-secret"},
+                "command_token_dpapi": "command-token",
+                "position_bind": "127.0.0.1",
+                "position_port": 0,
+                "command_port": 0,
+                "event_port": 0,
+                "tls_certificate": "unused-test-certificate",
+                "tls_private_key": "unused-test-key",
+                "capture_directory": str(root / "captures"),
+                "action_journal": str(root / "action-journal.jsonl"),
+            }), encoding="utf-8")
+            secrets = {
+                "agent-secret": AGENT_SECRET,
+                "command-token": COMMAND_TOKEN,
+            }
+
+            def forbid_hogp(*args, **kwargs):
+                del args, kwargs
+                raise AssertionError("HOGP transport factory must not be used")
+
+            factories = RuntimeFactories(
+                unprotect_secret=secrets.__getitem__,
+                transport=forbid_hogp,
+                position_server=_plain_position_server,
+                command_server=make_command_server,
+                event_server=_ephemeral_event_server,
+            )
+            runtime = build_runtime(config_path, factories=factories)
+            outcome: list[object] = []
+            try:
+                self.assertIsInstance(runtime.transport, RemoteInputTransport)
+                self.assertIsNotNone(runtime.remote_input_broker)
+                runtime.controller.start()
+                instance = str(uuid.uuid4())
+
+                def accept_position(sequence: int, input_result=None) -> None:
+                    observed = int(time.time() * 1000)
+                    payload = {
+                        "x": 10,
+                        "y": 20,
+                        "session_id": 1,
+                        "session_active": True,
+                        "agent_instance_id": instance,
+                        "input_state": {
+                            "schema": "mousse-remote-input-runtime-state-v1",
+                            "agent_instance_id": instance,
+                            "session_id": 1,
+                            "buttons_mask": (
+                                input_result["buttons_mask"]
+                                if input_result is not None else 0
+                            ),
+                            "phase": "FINAL" if input_result is not None else "IDLE",
+                            "safety_quarantined": False,
+                        },
+                        "topology_generation": "lan-topology",
+                        "observed_at_unix_ms": observed,
+                        "displays": [
+                            {"x": 0, "y": 0, "width": 1920, "height": 1080},
+                        ],
+                    }
+                    if input_result is not None:
+                        payload["input_result"] = input_result
+                    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+                    runtime.receiver.accept({
+                        "X-Agent-Key": "system-agent",
+                        "X-Timestamp": str(observed),
+                        "X-Sequence": str(sequence),
+                        "X-Signature": sign(
+                            AGENT_SECRET, "POST", "/v1/position",
+                            observed, sequence, body,
+                        ),
+                    }, body)
+
+                accept_position(1)
+
+                def move() -> None:
+                    try:
+                        runtime.controller.move(4, -3)
+                        outcome.append("executed")
+                    except BaseException as exc:  # pragma: no cover - asserted below
+                        outcome.append(exc)
+
+                worker = threading.Thread(target=move)
+                worker.start()
+                command = wait_until(
+                    lambda: runtime.receiver.next_input_command("system-agent"),
+                    timeout=1,
+                    description="LAN input system command",
+                )
+                self.assertEqual(command["agent_instance_id"], instance)
+                duplicate = runtime.receiver.next_input_command("system-agent")
+                self.assertEqual(command, duplicate)
+                accept_position(2, {
+                    "schema": RESULT_SCHEMA,
+                    "command_id": command["command_id"],
+                    "epoch": command["epoch"],
+                    "sequence": command["sequence"],
+                    "agent_instance_id": command["agent_instance_id"],
+                    "session_id": command["session_id"],
+                    "status": "EXECUTED",
+                    "error_code": None,
+                    "executed_at_ms": int(time.time() * 1000),
+                    "buttons_mask": 0,
+                })
+                worker.join(1)
+                self.assertFalse(worker.is_alive())
+                self.assertEqual(outcome, ["executed"])
+            finally:
+                cleanup_errors = runtime.lifecycle.close()
+            self.assertEqual(cleanup_errors, [])
+            self.assertFalse(any(runtime.lifecycle.command_token))
 
 
 if __name__ == "__main__":

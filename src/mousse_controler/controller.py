@@ -91,6 +91,9 @@ class MouseController:
 
     def emergency_stop(self) -> None:
         self._stopped.set()
+        cancel_pending = getattr(self._transport, "cancel_pending", None)
+        if cancel_pending is not None:
+            cancel_pending()
         with self._lock:
             if self._transport_stopped:
                 return

@@ -1,0 +1,61 @@
+# Retour d'expérience — qualification LAN input
+
+Statut : **en cours**. Ce document sépare les constats déjà établis des
+conclusions qui exigeront la qualification réelle.
+
+## Constats établis
+
+Le chantier Bluetooth a mélangé trop longtemps trois problèmes différents :
+transport de commande, reconnaissance HID native et injection dans la session
+Windows. HOGP résolvait les trois à la fois, mais imposait appairage, rôles BLE,
+GATT, maintien de session et consentement Windows. Une fois l'exigence HID
+native retirée, continuer à chercher un autre profil Bluetooth n'était plus le
+chemin le plus direct.
+
+Le canal HTTPS sortant existant possédait déjà les propriétés difficiles :
+identité HMAC, anti-rejeu, TLS épinglé, retour de position et persistance par
+tâche interactive. Le réutiliser évite un port cible et une seconde politique
+réseau. L'ajout devait toutefois être traité comme un protocole distribué et non
+comme un simple champ JSON : réponse perdue, crash entre intention et effet,
+masque de boutons incertain, changement d'instance et arrêt concurrent sont des
+cas normaux à modéliser.
+
+La première phase a encore couplé trop de sujets : protocole, injection,
+watchdog, persistance, tâche planifiée et mise à jour ont été durcis en même
+temps. Les contre-revues ont alors découvert les interactions une par une
+(arrêt bloquant le release, ledger réinitialisable, garde de session trop tôt,
+updater générique brutal). La fonctionnalité `SendInput` elle-même était courte ;
+le coût venait du cycle de vie distribué et d'une séquence de travail trop large.
+La méthode corrigée fige d'abord les invariants et qualifie une tranche verticale
+sans mouvement réel, avant d'aborder redémarrage puis mise à jour.
+
+La collaboration distante antérieure a souffert de mandats trop interactifs,
+d'états concurrents mal réconciliés, de validations UAC répétées et d'une
+confusion entre agent Codex distant et runtime applicatif cible. La nouvelle
+méthode impose un artefact local qualifié, un mandat cible autonome avec critères
+finis, un statut machine autoritatif et une réconciliation par empreintes. Le
+mécanisme Codex Collaboration remplace SSH pour cette étape.
+
+## Changements méthodologiques appliqués
+
+- branche et worktree dédiés issus du `main` courant ;
+- contre-revue indépendante avant l'essai matériel ;
+- aucune injection réelle pendant la construction des tests ;
+- ledger write-ahead et watchdog conçus avant le déploiement ;
+- état runtime authentifié, bail signé et quarantaine durable après release de
+  sûreté ;
+- guards distinctes pour exécution et relâchement, vérifiées au dernier moment ;
+- premier provisioning séparé de toute récupération, verrou mono-processus et
+  rollback de mise à jour réutilisant l'arrêt prouvé ;
+- production HOGP laissée intacte et désactivée ;
+- arrêt de l'admission avant libération, mais conservation du canal position
+  jusqu'à la fin de la tentative de `release` ;
+- consentement utilisateur demandé au dernier moment, sur une surface témoin.
+
+## Points restant à conclure
+
+Le rapport final devra mesurer la latence commande/acquitté/position, confirmer
+les limites UIPI observées, prouver la persistance après redémarrage et mise à
+jour, et comparer le coût opérationnel LAN input à HOGP. Il devra également
+documenter tout écart entre les deux machines, les échecs de délégation distante
+et les améliorations nécessaires au mécanisme de collaboration.

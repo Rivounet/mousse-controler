@@ -28,6 +28,11 @@ namespace MousseControler.PositionAgent
         public string CertificateSha256 { get; set; }
         public int IntervalMilliseconds { get; set; }
         public int RequestTimeoutMilliseconds { get; set; }
+        public bool EnableRemoteInput { get; set; }
+        public string RemoteInputStatePath { get; set; }
+        public int RemoteInputClockSkewMilliseconds { get; set; }
+        public int RemoteInputButtonLeaseMilliseconds { get; set; }
+        public string RemoteInputStopRequestPath { get; set; }
     }
 
     internal sealed class CaptureRequest
@@ -44,6 +49,8 @@ namespace MousseControler.PositionAgent
     {
         public long accepted_seq { get; set; }
         public CaptureRequest capture_request { get; set; }
+        public RemoteInputCommand input_command { get; set; }
+        public RemoteInputLease input_lease { get; set; }
     }
 
     internal sealed class CapturePoint
@@ -314,6 +321,9 @@ namespace MousseControler.PositionAgent
         [DllImport("kernel32.dll")]
         internal static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
+        [DllImport("kernel32.dll")]
+        internal static extern uint WTSGetActiveConsoleSessionId();
+
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint desiredAccess);
 
@@ -326,12 +336,19 @@ namespace MousseControler.PositionAgent
 
     internal sealed class Agent : IDisposable
     {
+        private const int MaximumResponseBytes = 64 * 1024;
         private readonly AgentConfig config;
         private readonly byte[] secret;
         private readonly string certificatePin;
         private long sequence;
         private string previousTopology;
         private uint previousSession = uint.MaxValue;
+        private string agentInstanceId = Guid.NewGuid().ToString();
+        private uint remoteInputSession = UInt32.MaxValue;
+        private RemoteInputProcessor remoteInput;
+        private volatile bool localStopRequested;
+        private bool readinessWritten;
+        private long lastReadinessWrittenAtMs;
 
         internal Agent(AgentConfig config)
         {
@@ -341,10 +358,17 @@ namespace MousseControler.PositionAgent
                 DataProtectionScope.CurrentUser);
             certificatePin = NormalizeHex(config.CertificateSha256);
             if (certificatePin.Length != 64) throw new InvalidDataException("certificate SHA-256 must contain 64 hex characters");
+            if (config.EnableRemoteInput) DeleteReadinessMarker(true);
         }
 
         public void Dispose()
         {
+            DeleteReadinessMarker(false);
+            if (remoteInput != null)
+            {
+                remoteInput.Dispose();
+                remoteInput = null;
+            }
             if (secret != null) Array.Clear(secret, 0, secret.Length);
         }
 
@@ -352,8 +376,12 @@ namespace MousseControler.PositionAgent
         {
             Console.WriteLine("Mousse Position Agent — visible, outbound-only. Ctrl+C to stop.");
             Console.WriteLine("Endpoint: " + config.Endpoint);
+            Console.WriteLine(config.EnableRemoteInput
+                ? "Remote input qualification: ENABLED (local adapter, durable journal, safety lease)."
+                : "Remote input qualification: disabled.");
             while (!token.IsCancellationRequested)
             {
+                if (ObserveRemoteStopRequest()) break;
                 Stopwatch cycle = Stopwatch.StartNew();
                 try
                 {
@@ -366,26 +394,77 @@ namespace MousseControler.PositionAgent
                     uint session;
                     if (!NativeMethods.ProcessIdToSessionId((uint)Process.GetCurrentProcess().Id, out session))
                         throw new InvalidOperationException("ProcessIdToSessionId failed");
+                    EnsureRemoteInput(session);
                     bool inputDesktop = InputDesktopAvailable();
+                    bool activeConsole = NativeMethods.WTSGetActiveConsoleSessionId() == session;
                     List<DisplayInfo> displays = ReadDisplays();
                     string topology = TopologyHash(displays);
                     if (session != previousSession || topology != previousTopology)
                     {
                         Console.WriteLine("[{0:O}] session={1}, topology={2}, inputDesktop={3}",
-                            DateTimeOffset.Now, session, topology.Substring(0, 12), inputDesktop);
+                            DateTimeOffset.Now, session, topology.Substring(0, 12),
+                            inputDesktop && activeConsole);
                         previousSession = session;
                         previousTopology = topology;
                     }
-                    if (!inputDesktop) throw new InvalidOperationException("interactive input desktop is unavailable");
+                    if (!inputDesktop || !activeConsole)
+                        throw new InvalidOperationException(
+                            "agent session is not the active interactive console");
                     long seq = Interlocked.Increment(ref sequence);
                     long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                    string body = BuildBody(point, session, topology, displays, timestamp, cursorReadMicroseconds);
+                    RemoteInputResult resultToReport = remoteInput == null
+                        ? null : remoteInput.PendingResult;
+                    RemoteInputSafetyEvent safetyEventToReport = remoteInput == null
+                        ? null : remoteInput.PendingSafetyEvent;
+                    RemoteInputRuntimeState inputState = remoteInput == null
+                        ? null : remoteInput.RuntimeState;
+                    string body = BuildBody(
+                        point, session, topology, displays, timestamp,
+                        cursorReadMicroseconds, resultToReport, safetyEventToReport,
+                        inputState);
                     string response = Post(seq, timestamp, "/v1/position", Encoding.UTF8.GetBytes(body));
                     PositionResponse accepted = new JavaScriptSerializer().Deserialize<PositionResponse>(response);
                     if (accepted == null || accepted.accepted_seq != seq)
                         throw new InvalidDataException("position response correlation mismatch");
-                    if (accepted.capture_request != null)
+                    long responseAcceptedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    if (remoteInput != null && (!readinessWritten ||
+                            responseAcceptedAt - lastReadinessWrittenAtMs >= 1000))
+                        WriteReadinessMarker(session, responseAcceptedAt);
+                    if (resultToReport != null && remoteInput != null)
+                        remoteInput.MarkReported(resultToReport);
+                    if (safetyEventToReport != null && remoteInput != null)
+                        remoteInput.MarkSafetyEventReported(safetyEventToReport);
+                    if (ObserveRemoteStopRequest()) break;
+                    if (accepted.input_lease != null)
+                    {
+                        if (remoteInput == null)
+                            throw new InvalidDataException(
+                                "server returned input lease while remote input is disabled");
+                        remoteInput.RenewLease(accepted.input_lease);
+                    }
+                    if (accepted.input_command != null)
+                    {
+                        if (remoteInput == null)
+                            throw new InvalidDataException(
+                                "server returned input command while remote input is disabled");
+                        RemoteInputResult executed = remoteInput.Process(accepted.input_command);
+                        Console.WriteLine("[{0:O}] remote input {1}: {2}",
+                            DateTimeOffset.Now, executed.status, accepted.input_command.kind);
+                    }
+                    else if (accepted.capture_request != null)
                         HandleCapture(accepted.capture_request);
+                }
+                catch (RemoteInputRecoveryRequiredException)
+                {
+                    throw;
+                }
+                catch (RemoteInputOwnershipException)
+                {
+                    throw;
+                }
+                catch (RemoteInputReadinessException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -394,7 +473,134 @@ namespace MousseControler.PositionAgent
                 int remaining = config.IntervalMilliseconds - (int)cycle.ElapsedMilliseconds;
                 if (remaining > 0) token.WaitHandle.WaitOne(remaining);
             }
-            Console.WriteLine("Agent stopped; no input command capability was active.");
+            Console.WriteLine("Agent stopped; local input state released.");
+        }
+
+        private bool ObserveRemoteStopRequest()
+        {
+            if (localStopRequested) return true;
+            if (!config.EnableRemoteInput ||
+                !File.Exists(config.RemoteInputStopRequestPath)) return false;
+            localStopRequested = true;
+            try { File.Delete(config.RemoteInputStopRequestPath); }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(
+                    "Remote input stop marker could not be removed: " + ex.Message);
+            }
+            Console.WriteLine("Remote input qualification stop requested locally.");
+            return true;
+        }
+
+        private bool RemoteInputExecutionAllowed(uint expectedSession)
+        {
+            return !ObserveRemoteStopRequest() &&
+                RemoteInputSafetyReleaseAllowed(expectedSession);
+        }
+
+        private static bool RemoteInputSafetyReleaseAllowed(uint expectedSession)
+        {
+            uint actualSession;
+            return NativeMethods.ProcessIdToSessionId(
+                       (uint)Process.GetCurrentProcess().Id, out actualSession) &&
+                actualSession == expectedSession &&
+                NativeMethods.WTSGetActiveConsoleSessionId() == expectedSession &&
+                InputDesktopAvailable();
+        }
+
+        private void EnsureRemoteInput(uint session)
+        {
+            if (!config.EnableRemoteInput) return;
+            if (remoteInput != null && remoteInputSession == session) return;
+            DeleteReadinessMarker(true);
+            if (remoteInput != null) remoteInput.Dispose();
+            readinessWritten = false;
+            lastReadinessWrittenAtMs = 0;
+            agentInstanceId = Guid.NewGuid().ToString();
+            remoteInputSession = session;
+            remoteInput = new RemoteInputProcessor(
+                secret, agentInstanceId, session, config.RemoteInputStatePath,
+                new WindowsMouseAdapter(),
+                config.RemoteInputClockSkewMilliseconds,
+                config.RemoteInputButtonLeaseMilliseconds,
+                null, null,
+                delegate { return RemoteInputExecutionAllowed(session); },
+                delegate { return RemoteInputSafetyReleaseAllowed(session); }, true);
+        }
+
+        private string ReadinessPath
+        {
+            get { return config.RemoteInputStatePath + ".ready.json"; }
+        }
+
+        private void DeleteReadinessMarker(bool failClosed)
+        {
+            if (!config.EnableRemoteInput) return;
+            try
+            {
+                if (File.Exists(ReadinessPath)) File.Delete(ReadinessPath);
+            }
+            catch (Exception ex)
+            {
+                if (failClosed)
+                    throw new RemoteInputReadinessException(
+                        "remote input readiness marker could not be cleared", ex);
+                Console.Error.WriteLine(
+                    "Remote input readiness marker cleanup failed: " + ex.Message);
+            }
+            readinessWritten = false;
+            lastReadinessWrittenAtMs = 0;
+        }
+
+        private void WriteReadinessMarker(uint session, long readyAtMs)
+        {
+            string executablePath;
+            int processId;
+            using (Process current = Process.GetCurrentProcess())
+            {
+                processId = current.Id;
+                executablePath = current.MainModule.FileName;
+            }
+            string executableHash;
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream stream = File.OpenRead(executablePath))
+                executableHash = Hex(sha.ComputeHash(stream));
+            Dictionary<string, object> marker = new Dictionary<string, object> {
+                { "schema", "mousse-remote-input-ready-v1" },
+                { "process_id", processId },
+                { "agent_instance_id", agentInstanceId },
+                { "session_id", session },
+                { "executable_sha256", executableHash },
+                { "ready_at_ms", readyAtMs },
+            };
+            byte[] data = Encoding.UTF8.GetBytes(
+                new JavaScriptSerializer().Serialize(marker));
+            string temporary = ReadinessPath + ".new";
+            string previous = ReadinessPath + ".previous";
+            try
+            {
+                using (FileStream output = new FileStream(
+                    temporary, FileMode.Create, FileAccess.Write, FileShare.None,
+                    4096, FileOptions.WriteThrough))
+                {
+                    output.Write(data, 0, data.Length);
+                    output.Flush(true);
+                }
+                if (File.Exists(ReadinessPath))
+                {
+                    if (File.Exists(previous)) File.Delete(previous);
+                    File.Replace(temporary, ReadinessPath, previous, true);
+                    File.Delete(previous);
+                }
+                else File.Move(temporary, ReadinessPath);
+                readinessWritten = true;
+                lastReadinessWrittenAtMs = readyAtMs;
+            }
+            finally
+            {
+                Array.Clear(data, 0, data.Length);
+                if (File.Exists(temporary)) File.Delete(temporary);
+            }
         }
 
         private static bool InputDesktopAvailable()
@@ -440,19 +646,38 @@ namespace MousseControler.PositionAgent
             using (SHA256 sha = SHA256.Create()) return Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(canonical.ToString())));
         }
 
-        private static string BuildBody(NativeMethods.Point point, uint session, string topology,
-            List<DisplayInfo> displays, long observedAt, long cursorReadMicroseconds)
+        private string BuildBody(NativeMethods.Point point, uint session, string topology,
+            List<DisplayInfo> displays, long observedAt, long cursorReadMicroseconds,
+            RemoteInputResult inputResult, RemoteInputSafetyEvent safetyEvent,
+            RemoteInputRuntimeState inputState)
         {
             StringBuilder json = new StringBuilder();
             json.AppendFormat(CultureInfo.InvariantCulture,
-                "{{\"x\":{0},\"y\":{1},\"session_id\":{2},\"session_active\":true,\"topology_generation\":\"{3}\",\"observed_at_unix_ms\":{4},\"cursor_read_us\":{5},\"displays\":[",
-                point.X, point.Y, session, topology, observedAt, cursorReadMicroseconds);
+                "{{\"x\":{0},\"y\":{1},\"session_id\":{2},\"session_active\":true,\"agent_instance_id\":\"{3}\",\"topology_generation\":\"{4}\",\"observed_at_unix_ms\":{5},\"cursor_read_us\":{6},\"displays\":[",
+                point.X, point.Y, session, agentInstanceId, topology, observedAt,
+                cursorReadMicroseconds);
             for (int i = 0; i < displays.Count; i++)
             {
                 if (i != 0) json.Append(',');
                 json.Append(displays[i].Json());
             }
-            return json.Append("]}").ToString();
+            json.Append(']');
+            if (inputState != null)
+            {
+                json.Append(",\"input_state\":");
+                json.Append(new JavaScriptSerializer().Serialize(inputState));
+            }
+            if (inputResult != null)
+            {
+                json.Append(",\"input_result\":");
+                json.Append(new JavaScriptSerializer().Serialize(inputResult));
+            }
+            if (safetyEvent != null)
+            {
+                json.Append(",\"input_safety_event\":");
+                json.Append(new JavaScriptSerializer().Serialize(safetyEvent));
+            }
+            return json.Append('}').ToString();
         }
 
         private void HandleCapture(CaptureRequest request)
@@ -575,9 +800,27 @@ namespace MousseControler.PositionAgent
             {
                 if (response.StatusCode != HttpStatusCode.Accepted)
                     throw new WebException("agent receiver returned " + (int)response.StatusCode);
+                if (response.ContentLength > MaximumResponseBytes)
+                    throw new InvalidDataException("agent receiver response exceeds limit");
                 using (Stream stream = response.GetResponseStream())
-                using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
-                    return reader.ReadToEnd();
+                    return ReadBoundedResponse(stream);
+            }
+        }
+
+        private static string ReadBoundedResponse(Stream stream)
+        {
+            byte[] buffer = new byte[4096];
+            using (MemoryStream output = new MemoryStream())
+            {
+                while (true)
+                {
+                    int count = stream.Read(buffer, 0, buffer.Length);
+                    if (count == 0) break;
+                    if (output.Length + count > MaximumResponseBytes)
+                        throw new InvalidDataException("agent receiver response exceeds limit");
+                    output.Write(buffer, 0, count);
+                }
+                return new UTF8Encoding(false, true).GetString(output.ToArray());
             }
         }
 
@@ -662,11 +905,18 @@ namespace MousseControler.PositionAgent
                     }
                     return 0;
                 }
+                if (args.Length == 2 && args[0] == "--initialize-remote-input-state")
+                {
+                    new RemoteInputJournal(args[1]).Initialize();
+                    Console.WriteLine("Remote input journal initialized.");
+                    return 0;
+                }
                 if (args.Length != 2 || args[0] != "--config")
                 {
                     Console.Error.WriteLine("Usage: PositionAgent.exe --config <agent.json>");
                     Console.Error.WriteLine("       PositionAgent.exe --hogp-reconnect <exact-device-name> <paired-aep-id-sha256> [log-path]");
                     Console.Error.WriteLine("       PositionAgent.exe --protect-secret  (reads one line from stdin)");
+                    Console.Error.WriteLine("       PositionAgent.exe --initialize-remote-input-state <absolute-path>");
                     return 2;
                 }
                 AgentConfig config = new JavaScriptSerializer().Deserialize<AgentConfig>(File.ReadAllText(args[1]));
@@ -701,6 +951,27 @@ namespace MousseControler.PositionAgent
                 throw new InvalidDataException("interval must be between 20 and 1000 ms");
             if (config.RequestTimeoutMilliseconds < 100 || config.RequestTimeoutMilliseconds > 5000)
                 throw new InvalidDataException("request timeout must be between 100 and 5000 ms");
+            if (config.EnableRemoteInput)
+            {
+                if (string.IsNullOrWhiteSpace(config.RemoteInputStatePath) ||
+                    !Path.IsPathRooted(config.RemoteInputStatePath))
+                    throw new InvalidDataException(
+                        "remote input state path must be absolute when enabled");
+                if (string.IsNullOrWhiteSpace(config.RemoteInputStopRequestPath) ||
+                    !Path.IsPathRooted(config.RemoteInputStopRequestPath) ||
+                    Path.GetFullPath(config.RemoteInputStopRequestPath) ==
+                        Path.GetFullPath(config.RemoteInputStatePath))
+                    throw new InvalidDataException(
+                        "remote input stop request path must be absolute and distinct");
+                if (config.RemoteInputClockSkewMilliseconds < 0 ||
+                    config.RemoteInputClockSkewMilliseconds > 5000)
+                    throw new InvalidDataException(
+                        "remote input clock skew must be between 0 and 5000 ms");
+                if (config.RemoteInputButtonLeaseMilliseconds < 250 ||
+                    config.RemoteInputButtonLeaseMilliseconds > 5000)
+                    throw new InvalidDataException(
+                        "remote input button lease must be between 250 and 5000 ms");
+            }
         }
     }
 }

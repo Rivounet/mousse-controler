@@ -498,6 +498,16 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(self.calls.count("actions.close"), 1)
         self.assertEqual(self.calls.count("controller.stop"), 1)
 
+    def test_position_channel_stays_open_until_actions_release(self) -> None:
+        actions = ActionsDouble(calls=self.calls)
+        controller = ControllerDouble(None, None, calls=self.calls)
+        lifecycle = app._RuntimeLifecycle(actions, controller, b"token", {})
+        lifecycle.add_server("position-https", self.servers["position"])
+        lifecycle.add_server("command-loopback", self.servers["command"])
+        lifecycle.close()
+        self.assertLess(self.calls.index("command.close"), self.calls.index("actions.close"))
+        self.assertLess(self.calls.index("actions.close"), self.calls.index("position.close"))
+
     def test_thread_join_timeout_is_observable_without_skipping_cleanup(self) -> None:
         ThreadDouble.remain_alive = True
         error = self.run_with(self.patches())

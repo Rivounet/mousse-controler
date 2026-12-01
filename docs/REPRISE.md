@@ -1,6 +1,6 @@
 # Reprise — Mousse-controler
 
-**État documentaire au 28 novembre 2026.**
+**État documentaire au 1 décembre 2026.**
 
 ## Source de vérité
 
@@ -10,58 +10,76 @@
   `main` courant.
 - Les qualifications historiques réalisées avec `MonOrdinateur` ne qualifient
   pas `DESKTOP-NPIHO8K`.
-- La production `mini-pc-backend` est préservée. Le chantier like-prod utilise
-  une instance HOGP, une configuration et des tâches de qualification distinctes.
+- La production `mini-pc-backend` est préservée. Le chantier courant utilise
+  `lan_input`, une configuration et des tâches de qualification distinctes ;
+  aucune instance HOGP n'est nécessaire.
+
+## Chantier courant D-078
+
+- Branche : `dev/lan-remote-input-qualification-001`, issue du `origin/main`
+  courant au démarrage du chantier.
+- Backend : `RemoteInputBroker` et `RemoteInputTransport` remettent au plus une
+  commande signée dans la réponse HTTPS de position.
+- Cible : `RemoteInputProcessor` journalise avant effet, déduplique et délègue à
+  `WindowsMouseAdapter`; le watchdog libère localement les boutons.
+- Valeurs par défaut inchangées : `transport_kind=hogp` et
+  `EnableRemoteInput=false`.
+- Aucune qualification matérielle, persistance après redémarrage, activation,
+  publication ou fusion n'est encore prouvée.
 
 ## Architecture à reprendre
 
 - `MouseApplicationService` sépare les protocoles du métier ;
 - `OperationCoordinator` possède l'unique voie de commande locale ;
-- `PositionAgent --config` publie uniquement télémétrie et captures ; la
-  reconnexion HOGP est un mode et une tâche distincts ;
-- l'enrôlement Bluetooth est une opération atomique : annonce unique au nom
-  exact, connectable et HID, résolution immédiate de cette adresse rotative,
-  pairage standard chiffré, puis émission de l'identité AEP durable ;
-- le moteur HOGP exige exactement un abonné actif autorisé et lui envoie la
-  notification de manière ciblée ;
+- `PositionAgent --config` publie télémétrie et captures ; dans l'instance D-078
+  seulement, il reçoit aussi une commande signée dans la réponse et renvoie son
+  résultat dans le POST suivant ;
+- l'identité d'instance et de session cible est couverte par la commande et tout
+  changement invalide une commande pendante comme `UNKNOWN` ;
+- le journal cible écrit `EXECUTING` avant l'adaptateur Windows, empêche le
+  rejeu après crash et force une libération locale des boutons à la reprise ;
+- le journal est initialisé une seule fois, verrouillé par processus et toute
+  disparition/corruption produit un reçu de récupération puis un NO-GO ;
+- la session console et le bureau d'entrée sont revalidés juste avant chaque
+  injection ; l'arrêt n'empêche jamais la garde distincte de relâchement ;
 - la release contrôleur est construite depuis les objets d'un SHA propre,
   vérifiée avant lancement et exécutée avec `python -B` ;
-- un arrêt protocolaire non acquitté mais suivi d'une terminaison confirmée est
-  publié comme `last_stop_outcome=forced`; seul un processus non terminé impose
-  `recovery_required` ;
+- l'arrêt préempte l'attente, conserve le serveur de position jusqu'à la
+  tentative de `release` et s'appuie aussi sur le watchdog cible ;
 - les actions matérielles exigent une paire de baux de qualification fraîche,
   croisée et liée au même `run_id` et au même SHA.
 
-## Porte de qualification like-prod
+## Porte de qualification LAN input
 
 1. Obtenir un arbre propre et exécuter
    `python -B scripts/qualification/qualify.py --profile full-local`.
 2. Construire les artefacts et la release immuable depuis ce SHA, puis vérifier
    les manifestes et empreintes avant transfert.
-3. Acquérir un bail `backend` sur `mini-pc-backend` et un bail `target` sur
-   `DESKTOP-NPIHO8K` avec `Manage-QualificationLease.ps1`. Les deux statuts
-   doivent désigner l'autre machine, le même `run_id` et le même SHA.
-4. Utiliser uniquement les tâches `MC-HID-EXEC-001` et l'instance HOGP de
-   qualification. Ne pas démarrer ni repointer la tâche de production.
-5. Exécuter le pairage atomique depuis la cible pendant la fenêtre interactive,
-   conserver uniquement l'identité AEP produite après preuve du chiffrement et
-   l'imposer à `Connect` puis à la reconnexion. Enrôler séparément l'empreinte de
-   la cible observée par le moteur HOGP côté backend.
-6. Exiger `authorized_subscriber=True`, `subscriber_count=1`, l'empreinte
-   attendue, une session `Active`, `buttons=0`, une position fraîche et aucune
-   action active.
-7. Ouvrir la surface sûre visible et exécuter le scénario borné avec
-   `qualify_mouse_actions_runtime.py`, qui refuse d'agir sans la paire de baux.
-8. Arrêter le témoin, l'agent, le contrôleur et l'advertising de qualification ;
-   prouver l'absence de processus/tâche résiduel, puis libérer les deux baux.
+3. Préparer une configuration backend `transport_kind=lan_input` et une
+   configuration cible `EnableRemoteInput=true`, toutes deux distinctes des
+   chemins et tâches de production. Vérifier les identités et empreintes.
+4. Déléguer l'audit et la préparation cible par Codex Collaboration, jamais par
+   SSH direct. Confirmer session interactive, tâche limitée, journal persistant,
+   endpoint sortant et absence de port entrant.
+5. Démarrer sans commande réelle ; exiger une position fraîche, une instance et
+   une session explicites, `buttons=0`, aucune action active et une lane vide.
+6. Ouvrir la surface sûre visible, annoncer la prise de souris et attendre le
+   consentement immédiat. Exécuter ensuite le scénario borné.
+7. Prouver l'arrêt concurrent, la coupure du backend, la récupération sans
+   rejeu, puis le redémarrage autorisé et la mise à jour transactionnelle sans
+   nouveau provisioning. Une transaction interrompue se reprend par
+   `Manage-LanInputQualificationAgent.ps1 -Action RecoverUpdate`, jamais par
+   l'updater générique.
+8. Arrêter témoin, agent et contrôleur de qualification ; prouver la libération
+   des boutons et l'absence de processus/tâche résiduel.
 9. Archiver les preuves expurgées au SHA exact. Fusion, synchronisation de
    `main` et éventuel déploiement de production restent des portes distinctes.
 
 ## Reprise après incident
 
-Ne jamais rejouer une action non idempotente à issue ambiguë. Un bail expiré ne
-se renouvelle pas : arrêter les composants de qualification, constater leur
-état, puis acquérir un nouveau run. Si `termination_failed=True` ou
-`recovery_required=True`, ne pas relancer avant disparition vérifiée du processus
-HOGP. Les jetons de bail, secrets DPAPI, identités WinRT brutes et captures non
-expurgées ne sont pas des artefacts Git.
+Ne jamais rejouer une action non idempotente à issue ambiguë. Une commande sans
+acquitté devient `UNKNOWN`; attendre la libération locale et constater la
+position avant toute nouvelle action. Un journal absent, invalide ou non
+persistant est un NO-GO : ne pas le recréer silencieusement. Secrets DPAPI,
+identités brutes, chemins privés et captures non expurgées ne sont pas des
+artefacts Git.

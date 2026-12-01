@@ -1,11 +1,12 @@
 # Mousse-controler
 
 Mousse-controler pilote la souris d'un **PC cible Windows** depuis
-**mini-pc-backend** par Bluetooth LE HID (HOGP). Un agent Windows visible sur
-la cible publie la position réelle et les captures explicitement demandées par
-un canal LAN HTTPS/HMAC sortant ; il ne reçoit aucune commande souris.
+**mini-pc-backend**. La production conserve Bluetooth LE HID (HOGP). Une
+qualification dédiée, explicitement activée, réutilise le canal LAN HTTPS/HMAC
+sortant et injecte localement les commandes dans la session Windows ; aucun port
+entrant n'est ajouté sur la cible.
 
-## État courant — 28 novembre 2026
+## État courant — 1 décembre 2026
 
 - Base de fusion auditée : `origin/main` après la PR #26, commit de fusion
   `5ed7045823a0d7b8c7c6418ca5586008e35ba2d2`.
@@ -24,6 +25,9 @@ un canal LAN HTTPS/HMAC sortant ; il ne reçoit aucune commande souris.
 - La qualification like-prod emploie une instance HOGP, une configuration et des
   tâches dédiées. La production `mini-pc-backend` reste préservée et une release
   active plus ancienne que `main` n'est jamais assimilée au SHA à qualifier.
+- Le chantier D-078 remplace HOGP uniquement pour une nouvelle qualification
+  par `transport_kind=lan_input` et `EnableRemoteInput=true`. HOGP reste la
+  valeur par défaut et aucune activation ou publication n'est implicite.
 
 L'état détaillé, les commits de fusion, la matrice C-01 à C-17 et les réserves
 sont centralisés dans [Robustesse R0–R6](docs/ROBUSTESSE.md).
@@ -38,6 +42,11 @@ mini-pc-backend : API → service applicatif → coordinateur exclusif
 PC cible Windows : pile HID Windows native ←────────────────────────┘
        agent visible : position/capture → HTTPS + HMAC → mini-pc-backend
 ```
+
+En mode de qualification LAN, la flèche HOGP est remplacée par une commande
+signée dans la réponse HTTPS de position. `RemoteInputProcessor` la journalise
+avant effet et `WindowsSendInputAdapter` l'exécute localement. Le résultat repart
+dans le POST suivant ; le feedback de position reste la preuve indépendante.
 
 Le moteur HOGP actif est PowerShell/WinRT dans un MSIX. Les sources C++ HOGP
 sont historiques et conservées faute de preuve d'absence totale d'usage. Le

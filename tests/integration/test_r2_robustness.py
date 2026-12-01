@@ -429,6 +429,12 @@ class ReceiverDouble:
     def next_capture_request(self):
         return None
 
+    def next_input_command(self, key_id: str):
+        return None
+
+    def next_input_lease(self, key_id: str):
+        return None
+
     def accept_capture(self, headers, body: bytes, path: str):
         with self._lock:
             self.capture_lengths.append(len(body))

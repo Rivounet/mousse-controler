@@ -140,3 +140,49 @@ Windows PowerShell et compare son SHA-256 au calcul Python.
 Chaque qualification indique SHA, machine, commandes, nombre de tests, durée,
 builds, exclusions, effets matériels éventuels et réserves. Ne publier aucun
 secret, identifiant matériel, adresse privée ou chemin personnel.
+
+## Stratégie de qualification LAN input
+
+La porte logicielle spécifique doit réussir avant tout déploiement cible :
+
+- tests unitaires Python du broker, signature, identité instance/session, TTL,
+  lane unique, résultat cohérent, timeout `UNKNOWN` et préemption de l'arrêt ;
+- test HTTP de priorité empêchant la livraison simultanée d'une capture et
+  d'une commande d'entrée ;
+- harness C# avec adaptateur simulé : fixture HMAC commune Python/C#, réponse
+  perdue, redélivrance, déduplication après reconstruction, récupération d'un
+  journal `EXECUTING`, panne d'adaptateur et bail de libération ;
+- cas de quarantaine après expiration, guards distinctes commande/release,
+  expiration pendant le commit WAL, journal absent/corrompu, verrou
+  mono-processus et refus de réinitialisation d'un historique perdu ;
+- harness Windows PowerShell 5.1 des primitives de mise à jour LAN, incluant
+  les crashs après remplacement candidat et après rollback avec `.swap`
+  résiduel ;
+- fault injection du démarrage sans backend, de l'échec juste après inscription
+  de la tâche et de l'échec de probe readiness : chaque cas doit sortir non-zéro
+  sans tâche/processus résiduel, ou produire explicitement `RECOVERY_REQUIRED` ;
+- refus des marqueurs readiness anciens, du fast-path same-hash non prêt et de
+  toute activation tant qu'un état `.update`, `.swap` ou `.new` subsiste ;
+- test système `transport_kind=lan_input` assemblant le runtime réel sans
+  construire ni lancer `NativeHogpTransport` ;
+- compilation `PositionAgent.exe` avec avertissements traités en erreurs et
+  mesure d'architecture interdisant le micro-polling fragile.
+
+La qualification réelle est distincte et progressive. Elle commence sur la
+surface témoin visible, avec consentement immédiatement avant la première
+injection. Elle vérifie déplacement relatif et confirmé, clics, boutons,
+glisser-déposer, molette, arrêt concurrent, coupure du backend, redémarrage de
+l'agent et mise à jour transactionnelle. Le curseur et les messages du témoin
+constituent la preuve observée. Les fenêtres élevées, l'écran sécurisé UAC et la
+session verrouillée sont des exclusions explicites, jamais des succès inférés.
+
+La persistance n'est acquise qu'après preuve de redémarrage autorisé et de mise
+à jour du code en conservant le même fichier d'état et la tâche interactive,
+sans nouveau provisioning. Toute preuve locale ou simulée est insuffisante pour
+déclarer cette étape matérielle.
+
+Une transaction interrompue laisse `.lan-input-update.json` et bloque la
+suivante. `RecoverUpdate` choisit toujours le rollback vérifié. Le succès de
+`Start`, `Update` ou `RecoverUpdate` exige un marqueur de readiness frais écrit
+après acquisition du journal et réponse HTTPS authentifiée, pas la seule
+présence momentanée d'un processus.

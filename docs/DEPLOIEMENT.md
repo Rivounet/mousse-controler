@@ -7,6 +7,65 @@ Le développement et l'exécution ont lieu sur la même machine,
 développement distinct. La séparation importante est désormais **logique** :
 clone Git, artefacts, releases actives, état et journaux.
 
+## Instance de qualification LAN input
+
+La qualification D-078 n'utilise ni l'instance HOGP ni les chemins de
+production. Le backend réutilise le gestionnaire de contrôleur avec un
+`TaskName` et une release immuable dédiés, une configuration
+`transport_kind=lan_input` et `remote_input_agent_key_id` lié à l'unique agent
+cible. `hogp_executable` n'est pas requis dans ce mode.
+
+Sur la cible, `Manage-LanInputQualificationAgent.ps1` gère uniquement la tâche
+`MousseControler-LanInput-Qualification`, sous l'utilisateur courant,
+`LogonType Interactive` et `RunLevel Limited`. La configuration doit déclarer
+`EnableRemoteInput=true`, un endpoint HTTPS `/v1/position` et un chemin d'état
+absolu persistant. Le script ne supprime jamais ce journal : une mise à jour de
+`PositionAgent.exe` conserve ainsi l'anti-rejeu et ne requiert aucun nouveau
+provisioning. `Update-InteractivePositionAgent.ps1` refuse explicitement cette
+tâche, car son arrêt générique n'apporte pas de preuve de relâchement. Utiliser
+exclusivement `Manage-LanInputQualificationAgent.ps1 -Action Update`, qui partage
+la primitive d'arrêt gracieux avec `Stop`, vérifie `LastTaskResult=0` et le
+journal `buttons_mask=0/risk_buttons_mask=0`, puis remplace ou restaure le binaire
+par empreinte avant de recréer la tâche.
+
+Une transaction interrompue bloque toute nouvelle mise à jour. La seule reprise
+admise est `-Action RecoverUpdate` : elle revalide l'identité complète de la
+tâche, résout un éventuel `.lan-input.swap`, restaure systématiquement le SHA
+précédent puis attend une readiness fraîche. Cette readiness est écrite par le
+nouveau PID seulement après acquisition exclusive du journal et succès d'un
+POST HTTPS authentifié ; observer un processus `Running` ne suffit pas.
+Le marqueur est rafraîchi au plus chaque seconde et doit dater de moins de cinq
+secondes. Toute erreur après l'enregistrement de la tâche — démarrage, inspection
+ou délai — déclenche l'arrêt compensatoire et la désinscription. Si cette
+compensation ne peut pas être prouvée, un état `start-recovery` bloque toute
+activation jusqu'à un `Stop` réussi.
+
+`Start`, `Initialize` et `Update` refusent aussi tout reste transactionnel
+`.lan-input-update.json`, `.lan-input.swap` ou `.lan-input.new`. Seuls `Stop` et
+`RecoverUpdate` sont alors admis ; un SHA déjà identique ne contourne jamais
+cette porte.
+
+Le premier provisioning du ledger est une action distincte :
+
+```powershell
+pwsh -NoProfile -File .\scripts\target\Manage-LanInputQualificationAgent.ps1 `
+  -Action Initialize
+pwsh -NoProfile -File .\scripts\target\Manage-LanInputQualificationAgent.ps1 `
+  -Action Start
+```
+
+`Initialize` refuse tout indice d'un journal historique (`.previous`, `.lock`,
+reçu de récupération). Un journal absent ou corrompu après exploitation ne
+redevient jamais silencieusement un état neuf : l'agent tente d'abord le
+relâchement conservateur des cinq boutons, écrit un reçu durable et reste en
+NO-GO. La remédiation de ce cas reste une opération de récupération explicite.
+
+La préparation et l'observation cible passent par Codex Collaboration. Aucun
+SSH/SCP direct, port entrant, service SYSTEM, pilote ou modification du
+pare-feu n'est nécessaire. Le démarrage de la tâche ne constitue pas une
+autorisation d'injection réelle ; la première commande attend le consentement
+immédiat sur la surface témoin.
+
 | Zone | Usage | Règle |
 |---|---|---|
 | `source/` | clone Git, branches, tests | jamais écrasé par une release |

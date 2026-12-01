@@ -225,6 +225,12 @@ class ReceiverDouble:
     def next_capture_request(self):
         return None
 
+    def next_input_command(self, key_id: str):
+        return None
+
+    def next_input_lease(self, key_id: str):
+        return None
+
 
 class NetworkCharacterizationTests(unittest.TestCase):
     def start_server(self, receiver: ReceiverDouble):

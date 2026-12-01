@@ -9,7 +9,12 @@ Ces consignes s'appliquent à toute intervention dans `Rivounet/mousse-controler
 - Séparer le clone `source/` des releases et états d'exécution. Les outils
   SSH/SFTP existants sont secondaires : maintenance distante ou reprise, pas
   chemin normal de développement.
-- `MonOrdinateur` reçoit les commandes par son **pilote Bluetooth HID natif**. Un **agent Windows visible** y mesure et transmet la position réelle sur LAN privé sécurisé ; cet agent ne reçoit ni n'exécute de commandes souris.
+- En production, `MonOrdinateur` reçoit les commandes par son **pilote Bluetooth
+  HID natif** et l'agent visible reste limité à la mesure. La qualification
+  dédiée D-078 peut, uniquement avec `EnableRemoteInput=true` et
+  `transport_kind=lan_input`, remettre les commandes dans la réponse HTTPS et
+  les injecter localement. Ce mode ne doit jamais être activé implicitement ni
+  partagé avec l'instance HOGP de production.
 - Codex sur mini-pc-backend est responsable de l'intégration sur les deux machines dans le périmètre autorisé ; l'accès distant authentifié à MonOrdinateur doit être vérifié/établi sans supposer un accès à sa session interactive.
 - **ChatGPT détient la responsabilité de la documentation de référence et peut effectuer des revues de code à la demande ou aux jalons convenus, sans revue systématique à chaque livraison**. Proposer les corrections documentaires dans le compte rendu ; ne pas déclarer un jalon validé sans vérification adaptée.
 
@@ -37,7 +42,8 @@ Ces consignes s'appliquent à toute intervention dans `Rivounet/mousse-controler
 - Ne pas installer de service persistant, modifier le pare-feu, reconfigurer Bluetooth ou toucher à un service existant sans autorisation pertinente.
 - Ne jamais publier de secrets ou d'identifiants, y compris dans les logs.
 - L'API doit rester protégée ; éviter toute exposition réseau non justifiée.
-- Ne pas émettre de clics/mouvements Bluetooth sans session de test autorisée et mécanisme d'arrêt effectif.
+- Ne pas émettre de clics ou mouvements, quel que soit le transport, sans
+  session de test autorisée et mécanisme d'arrêt effectif.
 - Avant toute qualification qui prend effectivement la souris de
   `MonOrdinateur`, annoncer clairement la prise de contrôle et sa durée, puis
   attendre l'accord explicite de l'utilisateur. Fermer le témoin et annoncer
@@ -59,6 +65,11 @@ Ces consignes s'appliquent à toute intervention dans `Rivounet/mousse-controler
 - Indiquer l'état d'avancement et le temps écoulé aux étapes clés d'un travail long ; signaler les blocages.
 
 ### SSH autorisé vers MonOrdinateur
+
+Cette section est historique. Pour D-078, utiliser le mécanisme Codex
+Collaboration défini par les instructions hôte ; ne pas appeler directement SSH
+ou SCP. SSH reste un dernier recours nécessitant une autorisation explicite
+distincte.
 
 - Utiliser l'alias exact `MonOrdinateur` avec son fichier dédié
   `~/.ssh/monordinateur-pv-mig.conf`. Ne pas recopier adresse, clé ou empreinte
