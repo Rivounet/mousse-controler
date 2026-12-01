@@ -24,10 +24,33 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Add-Type -TypeDefinition @'
+using System;
 using System.Runtime.InteropServices;
-public static class LanInputConsoleSession {
-    [DllImport("kernel32.dll")]
-    public static extern uint WTSGetActiveConsoleSessionId();
+public static class LanInputInteractiveSession {
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSQuerySessionInformation(
+        IntPtr server, int sessionId, int informationClass,
+        out IntPtr buffer, out int bytesReturned);
+
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
+
+    public static bool IsActive(int sessionId) {
+        IntPtr buffer = IntPtr.Zero;
+        int bytesReturned = 0;
+        try {
+            if (!WTSQuerySessionInformation(
+                    IntPtr.Zero, sessionId, 8,
+                    out buffer, out bytesReturned) ||
+                    buffer == IntPtr.Zero || bytesReturned < sizeof(int)) {
+                return false;
+            }
+            return Marshal.ReadInt32(buffer) == 0;
+        }
+        finally {
+            if (buffer != IntPtr.Zero) WTSFreeMemory(buffer);
+        }
+    }
 }
 '@
 
@@ -204,9 +227,8 @@ function Test-QualificationReady($config, [int64]$notBeforeMs,
             $processes.Count -ne 1 -or -not (Test-DurableSafeState $config)) {
         return $false
     }
-    $activeSession = [int][LanInputConsoleSession]::WTSGetActiveConsoleSessionId()
     return (
-        [int]$processes[0].SessionId -eq $activeSession -and
+        [LanInputInteractiveSession]::IsActive([int]$processes[0].SessionId) -and
         (Test-FreshReadiness $config $processes[0] $notBeforeMs `
             $expectedExecutableHash)
     )
@@ -360,10 +382,10 @@ function Register-AndStartQualificationTask(
         while ([DateTime]::UtcNow -lt $deadline) {
             $task = Get-ManagedTask
             $processes = @(Get-AgentProcesses)
-            $activeSession = [int][LanInputConsoleSession]::WTSGetActiveConsoleSessionId()
             if ($task.State.ToString() -eq 'Running' -and
                     $processes.Count -eq 1 -and
-                    [int]$processes[0].SessionId -eq $activeSession -and
+                    [LanInputInteractiveSession]::IsActive(
+                        [int]$processes[0].SessionId) -and
                     (Test-DurableSafeState $config) -and
                     (Test-FreshReadiness $config $processes[0] $notBeforeMs `
                         $expectedExecutableHash)) {
@@ -612,7 +634,6 @@ function Recover-LanInputUpdate($config, [string]$updateState) {
 function Get-Status {
     $task = Get-ManagedTask
     $processes = @(Get-AgentProcesses)
-    $activeSession = [int][LanInputConsoleSession]::WTSGetActiveConsoleSessionId()
     $config = if (Test-Path -LiteralPath $configFile -PathType Leaf) {
         Read-QualificationConfig
     } else { $null }
@@ -622,6 +643,29 @@ function Get-Status {
     $taskInfo = if ($task) {
         Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue
     } else { $null }
+    $executableHash = if (Test-Path -LiteralPath $executable -PathType Leaf) {
+        (Get-FileHash -Algorithm SHA256 -LiteralPath $executable).Hash
+    } else { $null }
+    $configHash = if (Test-Path -LiteralPath $configFile -PathType Leaf) {
+        (Get-FileHash -Algorithm SHA256 -LiteralPath $configFile).Hash
+    } else { $null }
+    $processSessionStates = @($processes | ForEach-Object {
+        [ordered]@{
+            session_id = [int]$_.SessionId
+            wts_active = [LanInputInteractiveSession]::IsActive(
+                [int]$_.SessionId)
+        }
+    })
+    $wtsActive = $processSessionStates.Count -gt 0 -and
+        @($processSessionStates | Where-Object wts_active).Count -eq
+            $processSessionStates.Count
+    $runtimeReady = $false
+    if ($config -and $task -and $task.State.ToString() -eq 'Running' -and
+            $processes.Count -eq 1 -and $wtsActive -and $executableHash -and
+            (Test-DurableSafeState $config)) {
+        $runtimeReady = Test-FreshReadiness $config $processes[0] 0 `
+            $executableHash
+    }
     [ordered]@{
         task_name = $TaskName
         task_present = ($null -ne $task)
@@ -629,12 +673,8 @@ function Get-Status {
         last_task_result = if ($taskInfo) { [int64]$taskInfo.LastTaskResult } else { $null }
         run_level = if ($task) { $task.Principal.RunLevel.ToString() } else { $null }
         logon_type = if ($task) { $task.Principal.LogonType.ToString() } else { $null }
-        executable_sha256 = if (Test-Path -LiteralPath $executable -PathType Leaf) {
-            (Get-FileHash -Algorithm SHA256 -LiteralPath $executable).Hash
-        } else { $null }
-        config_sha256 = if (Test-Path -LiteralPath $configFile -PathType Leaf) {
-            (Get-FileHash -Algorithm SHA256 -LiteralPath $configFile).Hash
-        } else { $null }
+        executable_sha256 = $executableHash
+        config_sha256 = $configHash
         remote_input_enabled = if ($config) { [bool]$config.EnableRemoteInput } else { $false }
         journal_exists = if ($statePath) {
             Test-Path -LiteralPath $statePath -PathType Leaf
@@ -652,8 +692,10 @@ function Get-Status {
             ($executable + '.lan-input-update.json') -PathType Leaf
         process_count = $processes.Count
         process_session_ids = @($processes | ForEach-Object SessionId | Sort-Object -Unique)
-        active_console_session_id = $activeSession
-        interactive = (@($processes | Where-Object SessionId -eq $activeSession).Count -gt 0)
+        process_session_states = $processSessionStates
+        wts_active = $wtsActive
+        ready = $runtimeReady
+        input_desktop_attested = $runtimeReady
     }
 }
 

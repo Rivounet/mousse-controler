@@ -319,8 +319,13 @@ namespace MousseControler.PositionAgent
         [DllImport("kernel32.dll")]
         internal static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
 
-        [DllImport("kernel32.dll")]
-        internal static extern uint WTSGetActiveConsoleSessionId();
+        [DllImport("wtsapi32.dll", SetLastError = true)]
+        private static extern bool WTSQuerySessionInformation(
+            IntPtr server, uint sessionId, int informationClass,
+            out IntPtr buffer, out uint bytesReturned);
+
+        [DllImport("wtsapi32.dll")]
+        private static extern void WTSFreeMemory(IntPtr memory);
 
         [DllImport("user32.dll", SetLastError = true)]
         internal static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint desiredAccess);
@@ -330,6 +335,27 @@ namespace MousseControler.PositionAgent
 
         internal const uint DesktopReadObjects = 0x0001;
         internal const uint MonitorPrimary = 0x00000001;
+        private const int WtsConnectState = 8;
+        private const int WtsActive = 0;
+
+        internal static bool IsSessionActive(uint sessionId)
+        {
+            IntPtr buffer = IntPtr.Zero;
+            uint bytesReturned = 0;
+            try
+            {
+                if (!WTSQuerySessionInformation(
+                        IntPtr.Zero, sessionId, WtsConnectState,
+                        out buffer, out bytesReturned) ||
+                        buffer == IntPtr.Zero || bytesReturned < sizeof(int))
+                    return false;
+                return Marshal.ReadInt32(buffer) == WtsActive;
+            }
+            finally
+            {
+                if (buffer != IntPtr.Zero) WTSFreeMemory(buffer);
+            }
+        }
     }
 
     internal sealed class Agent : IDisposable
@@ -397,20 +423,20 @@ namespace MousseControler.PositionAgent
                         throw new InvalidOperationException("ProcessIdToSessionId failed");
                     EnsureRemoteInput(session);
                     bool inputDesktop = InputDesktopAvailable();
-                    bool activeConsole = NativeMethods.WTSGetActiveConsoleSessionId() == session;
+                    bool activeSession = NativeMethods.IsSessionActive(session);
                     List<DisplayInfo> displays = ReadDisplays();
                     string topology = TopologyHash(displays);
                     if (session != previousSession || topology != previousTopology)
                     {
                         Console.WriteLine("[{0:O}] session={1}, topology={2}, inputDesktop={3}",
                             DateTimeOffset.Now, session, topology.Substring(0, 12),
-                            inputDesktop && activeConsole);
+                            inputDesktop && activeSession);
                         previousSession = session;
                         previousTopology = topology;
                     }
-                    if (!inputDesktop || !activeConsole)
+                    if (!inputDesktop || !activeSession)
                         throw new InvalidOperationException(
-                            "agent session is not the active interactive console");
+                            "agent session is not an active interactive desktop");
                     long seq = Interlocked.Increment(ref sequence);
                     long timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     RemoteInputResult resultToReport = remoteInput == null
@@ -505,7 +531,7 @@ namespace MousseControler.PositionAgent
             return NativeMethods.ProcessIdToSessionId(
                        (uint)Process.GetCurrentProcess().Id, out actualSession) &&
                 actualSession == expectedSession &&
-                NativeMethods.WTSGetActiveConsoleSessionId() == expectedSession &&
+                NativeMethods.IsSessionActive(expectedSession) &&
                 InputDesktopAvailable();
         }
 

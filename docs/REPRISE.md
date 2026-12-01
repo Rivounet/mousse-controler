@@ -40,8 +40,10 @@
   rejeu après crash et force une libération locale des boutons à la reprise ;
 - le journal est initialisé une seule fois, verrouillé par processus et toute
   disparition/corruption produit un reçu de récupération puis un NO-GO ;
-- la session console et le bureau d'entrée sont revalidés juste avant chaque
-  injection ; l'arrêt n'empêche jamais la garde distincte de relâchement ;
+- la session du processus doit être `WTSActive` et son bureau d'entrée
+  accessible juste avant chaque injection ; console physique et RDP actif sont
+  admis, session déconnectée refusée ; l'arrêt n'empêche jamais la garde
+  distincte de relâchement ;
 - la release contrôleur est construite depuis les objets d'un SHA propre,
   vérifiée avant lancement et exécutée avec `python -B` ;
 - l'arrêt préempte l'attente, conserve le serveur de position jusqu'à la

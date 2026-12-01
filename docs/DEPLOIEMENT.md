@@ -48,6 +48,13 @@ activation jusqu'à un `Stop` réussi.
 `RecoverUpdate` sont alors admis ; un SHA déjà identique ne contourne jamais
 cette porte.
 
+L'interactivité est déterminée par l'état WTS de la session qui héberge le
+processus et par l'accès au bureau d'entrée. Elle ne dépend pas de
+`WTSGetActiveConsoleSessionId` : une session RDP réellement `Active` peut porter
+la qualification, alors qu'une session déconnectée, verrouillée sur un bureau
+non accessible ou un processus lancé sur un bureau non interactif reste
+fail-closed. La tâche demeure `Interactive` et `Limited`.
+
 Toutes les actions du gestionnaire sont ordonnées par un verrou inter-processus
 crash-safe. `Update` accepte aussi l'état sûr et arrêté : il sauvegarde le SHA
 précédent, installe le candidat puis crée la tâche. En cas d'échec, il restaure
@@ -62,6 +69,15 @@ secret, réécrit seulement les deux chemins locaux de l'agent et applique une
 DACL de dossier protégée limitée à l'utilisateur courant et SYSTEM. Les fichiers
 héritent uniquement de ce parent protégé ; le provisionneur relit leurs droits
 effectifs et refuse toute ACE supplémentaire :
+
+`New-LanInputAgentConfig.ps1` est exclusivement un helper de repli local. Il ne
+réutilise un blob DPAPI qu'après déchiffrement de contrôle sous la machine et
+l'utilisateur Windows courants, exige le switch explicite
+`-AllowCurrentUserDpapiReuse`, refuse d'écraser une sortie sans `-Force` et
+interdit que la sortie soit une source. Il ne peut pas fabriquer la
+configuration de `DESKTOP-NPIHO8K` : l'enrôlement distant doit protéger une clé
+distincte directement sous le profil Windows cible, sans copier le blob DPAPI
+du backend.
 
 ```powershell
 pwsh -NoProfile -File .\scripts\target\Provision-LanInputQualificationAgent.ps1 `

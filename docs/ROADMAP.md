@@ -20,8 +20,14 @@
 - Toute reprise distante exige donc une nouvelle autorisation explicite. La
   porte suivante resterait le provisioning stable, avant consentement immédiat
   pour la première injection réelle.
-- Persistance après redémarrage et mise à jour, performances et comportement
-  réel restent non prouvés ; aucun GO matériel ou produit n'est déclaré.
+- Le repli local sur `mini-pc-backend` a mis en évidence puis corrigé
+  l'assimilation erronée d'une session interactive à la seule console physique.
+  Avec `WTSActive` et `OpenInputDesktop`, le provisioning stable, un cycle
+  `Stop`/`Start` et une mise à jour transactionnelle vers un nouveau SHA ont
+  réussi sans reprovisionnement, sans commande et avec un journal `IDLE`.
+- La persistance après redémarrage OS, les performances et le comportement réel
+  sur `DESKTOP-NPIHO8K` restent non prouvés ; aucun GO matériel ou produit
+  n'est déclaré.
 
 ## État au 27 novembre 2026 — convergence architecturale
 

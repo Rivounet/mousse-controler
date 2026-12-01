@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 MANAGER = ROOT / "scripts" / "target" / "Manage-LanInputQualificationAgent.ps1"
 PROVISIONER = ROOT / "scripts" / "target" / "Provision-LanInputQualificationAgent.ps1"
+CONFIG_GENERATOR = ROOT / "scripts" / "qualification" / "New-LanInputAgentConfig.ps1"
 
 
 class RemoteInputAgentContractTests(unittest.TestCase):
@@ -46,6 +47,10 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         self.assertIn("safetyReleaseGuard", remote)
         self.assertIn("RemoteInputOwnershipException", remote)
         self.assertIn("COMMAND_EXPIRED", remote)
+        self.assertIn("WTSQuerySessionInformation", agent)
+        self.assertIn("IsSessionActive", agent)
+        self.assertNotIn("WTSGetActiveConsoleSessionId", agent)
+        self.assertIn("InputDesktopAvailable", agent)
 
     def test_qualification_task_is_distinct_limited_and_persistent(self) -> None:
         manager = MANAGER.read_text(encoding="utf-8")
@@ -95,6 +100,14 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         self.assertIn("mousse-lan-input-provision-v1", manager)
         self.assertIn("Assert-ProvisionStartAuthorized", manager)
         self.assertGreaterEqual(manager.count("Assert-NoIncompleteProvision"), 4)
+        self.assertIn("LanInputInteractiveSession", manager)
+        self.assertIn("WTSQuerySessionInformation", manager)
+        self.assertIn("process_session_states", manager)
+        self.assertIn("wts_active =", manager)
+        self.assertIn("input_desktop_attested", manager)
+        self.assertIn("runtimeReady = Test-FreshReadiness", manager)
+        self.assertNotIn("interactive =", manager)
+        self.assertNotIn("WTSGetActiveConsoleSessionId", manager)
 
         generic_updater = (
             ROOT / "scripts" / "target" / "Update-InteractivePositionAgent.ps1"
@@ -125,6 +138,48 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         self.assertIn("Invoke-ProvisionRollback", provisioner)
         self.assertIn("'Plan', 'Install', 'Recover'", provisioner)
         self.assertNotIn("SecretDpapi |", provisioner)
+
+    def test_agent_config_generator_reuses_dpapi_without_disclosure(self) -> None:
+        generator = CONFIG_GENERATOR.read_text(encoding="utf-8")
+        self.assertIn("remote_input_agent_key_id", generator)
+        self.assertIn("agent_keys_dpapi", generator)
+        self.assertIn("SecretDpapi = [string]$keyProperty.Value", generator)
+        self.assertIn("FileOptions]::WriteThrough", generator)
+        self.assertIn("AllowCurrentUserDpapiReuse", generator)
+        self.assertIn("ProtectedData]::Unprotect", generator)
+        self.assertIn("X509Certificate2]::new", generator)
+        self.assertIn("valid X.509 certificate", generator)
+        self.assertIn("OutputPath already exists", generator)
+        self.assertIn("[ValidateRange(100, 5000)]", generator)
+        self.assertIn("[ValidateRange(0, 5000)]", generator)
+        self.assertIn("[ValidateRange(250, 5000)]", generator)
+        result_block = generator.split("[ordered]@{", maxsplit=3)[-1]
+        self.assertNotIn("SecretDpapi", result_block)
+        self.assertNotIn("CertificateSha256", result_block)
+        self.assertNotIn("clearSecret", result_block)
+        self.assertNotIn("protectedSecret", result_block)
+
+    @unittest.skipUnless(os.name == "nt", "PowerShell generator test is Windows-only")
+    def test_lan_input_config_generator_on_both_powershells(self) -> None:
+        script = ROOT / "scripts" / "qualification" / \
+            "Test-LanInputAgentConfigGenerator.ps1"
+        engines = [
+            "pwsh",
+            str(Path(os.environ["SystemRoot"]) / "System32" /
+                "WindowsPowerShell" / "v1.0" / "powershell.exe"),
+        ]
+        for engine in engines:
+            completed = subprocess.run(
+                [engine, "-NoProfile", "-ExecutionPolicy", "Bypass",
+                 "-File", str(script)],
+                cwd=ROOT,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn(
+                "LAN_INPUT_AGENT_CONFIG_GENERATOR_OK", completed.stdout,
+            )
 
     @unittest.skipUnless(os.name == "nt", "PowerShell provisioning test is Windows-only")
     def test_lan_input_provisioning_primitives_on_both_powershells(self) -> None:

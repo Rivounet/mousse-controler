@@ -162,6 +162,10 @@ La porte logicielle spécifique doit réussir avant tout déploiement cible :
 - harness de provisioning sous PowerShell 7 et 5.1 : snapshot config
   octet/hash unique, modèles ACL user+SYSTEM protégés, marqueur d'appartenance
   et refus d'une suppression avec identifiant de transaction différent ;
+- harness du générateur local sous PowerShell 7 et 5.1 : précondition DPAPI
+  machine+utilisateur, certificat X.509 réellement parsable, bornes identiques
+  à l'agent, refus d'écrasement implicite, remplacement `-Force` atomique sans
+  résidu et intégrité des fichiers source après collision de chemin ;
 - fault injection du démarrage sans backend, de l'échec juste après inscription
   de la tâche et de l'échec de probe readiness : chaque cas doit sortir non-zéro
   sans tâche/processus résiduel, ou produire explicitement `RECOVERY_REQUIRED` ;
@@ -171,6 +175,15 @@ La porte logicielle spécifique doit réussir avant tout déploiement cible :
   construire ni lancer `NativeHogpTransport` ;
 - compilation `PositionAgent.exe` avec avertissements traités en erreurs et
   mesure d'architecture interdisant le micro-polling fragile.
+
+Le diagnostic local de session couvre aussi le cas RDP : le runtime accepte la
+session du processus seulement si `WTSQuerySessionInformation` la déclare
+`WTSActive` et si `OpenInputDesktop` réussit. La seule égalité avec la console
+physique est interdite par contrat. Une preuve locale acquise le 1 décembre a
+validé provisioning, readiness HTTPS/HMAC, cycle `Stop`/`Start` et mise à jour
+transactionnelle avec rotation du PID, de l'instance et du SHA ; le journal est
+resté `IDLE`, séquence 0 et masques de boutons à zéro. Cette preuve ne remplace
+ni le redémarrage OS ni l'essai souris réel sur `DESKTOP-NPIHO8K`.
 
 La qualification réelle est distincte et progressive. Elle commence sur la
 surface témoin visible, avec consentement immédiatement avant la première

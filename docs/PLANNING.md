@@ -2,7 +2,8 @@
 
 | Chantier | État | Critère de clôture |
 |---|---|---|
-| Qualification LAN input sur `DESKTOP-NPIHO8K` depuis le `main` courant | **DISTANT ARRÊTÉ APRÈS 2 ESSAIS — HANDSHAKE PROUVÉ** | client TLS/HMAC réel acquis ; provisioning persistant, input réel, redémarrage et mise à jour restent non prouvés ; cible revenue propre sans tâche/processus |
+| Qualification LAN input sur `DESKTOP-NPIHO8K` depuis le `main` courant | **DISTANT ARRÊTÉ APRÈS 2 ESSAIS — HANDSHAKE PROUVÉ** | client TLS/HMAC réel acquis ; provisioning persistant, input réel, redémarrage et mise à jour restent non prouvés sur la cible ; cible revenue propre sans tâche/processus |
+| Repli fonctionnel sur `mini-pc-backend` | **PROVISIONING + REDÉMARRAGE RUNTIME + UPDATE PROUVÉS** | instance locale distincte validée en session RDP `WTSActive`, sans commande souris ; redémarrage OS et preuve cible restent ouverts |
 | Ancienne qualification HOGP | **REMPLACÉE POUR CE CHANTIER** | historique conservé ; aucune instance HOGP utilisée par la qualification LAN |
 | Production `mini-pc-backend` | **PRÉSERVÉE — HORS QUALIFICATION** | aucune tâche de production repointée ou utilisée par le run LAN |
 | Preuves `MonOrdinateur` | **HISTORIQUES UNIQUEMENT** | ne sont jamais présentées comme preuve pour `DESKTOP-NPIHO8K` |

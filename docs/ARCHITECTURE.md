@@ -469,8 +469,9 @@ réexécute jamais la commande.
 Le ledger n'est jamais auto-créé par le runtime : un premier provisioning
 explicite le crée sous verrou exclusif, puis le fichier `.lock` reste le témoin
 d'un historique. Un journal absent ou corrompu après exploitation déclenche un
-relâchement conservateur des cinq boutons uniquement si la session console et
-le bureau d'entrée sont encore ceux de l'agent, écrit un reçu durable et arrête
+relâchement conservateur des cinq boutons uniquement si la session Windows de
+l'agent est encore `WTSActive` et si son bureau d'entrée est accessible, écrit
+un reçu durable et arrête
 le runtime en NO-GO. Deux processus ne peuvent partager le même ledger.
 
 La priorité est `release > input > capture`. L'arrêt ferme d'abord les APIs
@@ -484,9 +485,11 @@ signé peut rouvrir la lane. L'état authentifié expose boutons et quarantaine 
 backend, qui force aussi cette réconciliation après changement d'instance.
 
 La garde d'exécution revalide, immédiatement avant `SendInput`, la session du
-processus, la session console active, le bureau d'entrée et l'absence de demande
-d'arrêt. Une garde distincte de relâchement ignore l'arrêt mais conserve les
-trois vérifications Windows. `Stop`, `Update` et `RecoverUpdate` partagent le
+processus, son état WTS `Active`, le bureau d'entrée et l'absence de demande
+d'arrêt. Une session RDP active est donc admise, contrairement à une session
+déconnectée ; elle n'est pas assimilée à tort à la seule console physique. Une
+garde distincte de relâchement ignore l'arrêt mais conserve les trois
+vérifications Windows. `Stop`, `Update` et `RecoverUpdate` partagent le
 même arrêt prouvé. Un démarrage n'est `READY` qu'après chargement exclusif du
 journal et un POST HTTPS authentifié, attestés par un marqueur frais lié au PID,
 à l'instance, à la session et au SHA du binaire.

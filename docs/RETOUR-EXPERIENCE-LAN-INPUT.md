@@ -75,6 +75,36 @@ locale vérifie donc l'héritage effectif user+SYSTEM et toute ACE supplémentai
 sans redemander `SeSecurityPrivilege`. Conformément à la limite convenue, cette
 correction n'a pas déclenché de troisième essai distant.
 
+Le repli fonctionnel local a ensuite isolé une hypothèse Windows indépendante
+du réseau. L'agent comparait sa session à `WTSGetActiveConsoleSessionId` : sur
+`mini-pc-backend`, Codex et Explorer étaient dans une session RDP active tandis
+que la console physique vide possédait un autre identifiant. Le runtime se
+mettait donc correctement en sécurité, mais pour une définition trop étroite de
+« session interactive ». La correction interroge désormais l'état de la
+session du processus avec `WTSQuerySessionInformation` et exige `WTSActive`,
+tout en conservant `OpenInputDesktop` au dernier moment. Une session RDP
+déconnectée ou un processus sur un bureau non interactif restent refusés.
+
+Après cette correction, le provisioning local canonique a réussi sous tâche
+`Interactive`/`Limited`. Le marqueur de readiness a prouvé le POST HTTPS/HMAC,
+puis un cycle `Stop`/`Start` a changé PID et identifiant d'instance. Une mise à
+jour transactionnelle a remplacé le binaire `316945B7…` par `50A19B97…`, relancé
+une nouvelle instance et publié le même SHA dans la readiness, sans nouveau
+provisioning. Durant toute la séquence, le ledger est resté `IDLE`, séquence 0,
+deux masques à zéro et `last_command=null`. L'environnement a ensuite été
+arrêté proprement : aucune tâche, aucun processus et aucun backend temporaire ne
+restent actifs. Cette preuve locale ne vaut pas redémarrage OS ni qualification
+matérielle de `DESKTOP-NPIHO8K`. Les empreintes et transitions expurgées sont
+conservées dans `qualification/MC-LAN-INPUT-LOCAL-001/RAPPORT.md`.
+
+La contre-revue du helper ayant produit cette configuration locale a empêché sa
+généralisation abusive : un blob DPAPI `CurrentUser` n'est portable ni entre
+machines ni entre profils. Le helper vérifie maintenant qu'il sait déchiffrer
+le blob dans le contexte courant, exige un opt-in nommé, refuse les collisions
+de chemin et applique exactement les bornes du runtime. L'enrôlement de
+`DESKTOP-NPIHO8K` reste donc une opération cible distincte, jamais une copie de
+la valeur protégée du backend.
+
 La reprise du 1 décembre a révélé une autre cause de routage erroné : le script
 de délégation historique n'acceptait que l'alias `MonOrdinateur`, alors que la
 cible du chantier est `DESKTOP-NPIHO8K`. Cet alias a été pris à tort pour la
