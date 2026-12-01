@@ -20,6 +20,11 @@
 - Toute reprise distante exige donc une nouvelle autorisation explicite. La
   porte suivante resterait le provisioning stable, avant consentement immédiat
   pour la première injection réelle.
+- Un audit cible ultérieur strictement en lecture seule a obtenu
+  `PREPROVISION_READ_ONLY_GO` : console active, contexte DPAPI réutilisable,
+  .NET Framework 4.8 et absence de tout reste stable/staging/récupération. Le
+  candidat observé est historique ; il doit être remplacé par l'artefact local
+  qualifié avant toute activation autorisée.
 - Le repli local sur `mini-pc-backend` a mis en évidence puis corrigé
   l'assimilation erronée d'une session interactive à la seule console physique.
   Avec `WTSActive` et `OpenInputDesktop`, le provisioning stable, un cycle

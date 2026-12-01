@@ -58,7 +58,11 @@
 ont rollbacké proprement à `seal-staged-acls`; aucune tâche, aucun processus et
 aucun répertoire stable ne restent sur la cible. Le correctif local qui valide
 l'héritage ACL au lieu de resceller le ledger n'a volontairement pas été rejoué
-à distance. Ne reprendre l'étape 4 qu'après une nouvelle autorisation explicite.
+à distance. Un audit lecture seule ultérieur a confirmé session console active,
+DPAPI cible réutilisable, binaire historique .NET Framework 4.8 et état propre,
+avec verdict `PREPROVISION_READ_ONLY_GO`. Ne reprendre l'étape 4 qu'après une
+nouvelle autorisation explicite et avec l'artefact local corrigé, jamais avec le
+candidat historique observé.
 
 1. Obtenir un arbre propre et exécuter
    `python -B scripts/qualification/qualify.py --profile full-local`.

@@ -116,6 +116,15 @@ tiers ne doit jamais être utilisé comme substitut implicite. Pour ce chantier,
 le canal autoritatif est le chat Codex Desktop de `DESKTOP-NPIHO8K` ; le script
 limité à `MonOrdinateur` est hors périmètre.
 
+Un audit cible suivant, strictement en lecture seule, a supprimé trois
+incertitudes sans consommer une tentative : `DESKTOP-NPIHO8K` exécute Codex en
+session console `Active`, le bureau d'entrée du diagnostic est accessible et le
+blob DPAPI historique est déchiffrable sous le profil cible. Aucun reste de
+tâche, processus, destination, staging ou récupération n'est présent. Le
+verdict `PREPROVISION_READ_ONLY_GO` ne vaut toutefois pas activation : le
+candidat distant observé est antérieur aux correctifs locaux et la limite de
+deux essais demeure opposable.
+
 ## Changements méthodologiques appliqués
 
 - branche et worktree dédiés issus du `main` courant ;
