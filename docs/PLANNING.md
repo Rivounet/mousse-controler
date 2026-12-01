@@ -2,7 +2,7 @@
 
 | Chantier | État | Critère de clôture |
 |---|---|---|
-| Qualification LAN input sur `DESKTOP-NPIHO8K` depuis le `main` courant | **EN COURS — LOGICIEL LOCAL** | commande/acquitté/position réels, arrêt et bail sûrs, persistance après redémarrage et mise à jour, preuves réconciliées au SHA exact |
+| Qualification LAN input sur `DESKTOP-NPIHO8K` depuis le `main` courant | **DISTANT ARRÊTÉ APRÈS 2 ESSAIS — HANDSHAKE PROUVÉ** | client TLS/HMAC réel acquis ; provisioning persistant, input réel, redémarrage et mise à jour restent non prouvés ; cible revenue propre sans tâche/processus |
 | Ancienne qualification HOGP | **REMPLACÉE POUR CE CHANTIER** | historique conservé ; aucune instance HOGP utilisée par la qualification LAN |
 | Production `mini-pc-backend` | **PRÉSERVÉE — HORS QUALIFICATION** | aucune tâche de production repointée ou utilisée par le run LAN |
 | Preuves `MonOrdinateur` | **HISTORIQUES UNIQUEMENT** | ne sont jamais présentées comme preuve pour `DESKTOP-NPIHO8K` |

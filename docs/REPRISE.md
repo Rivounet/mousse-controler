@@ -51,6 +51,13 @@
 
 ## Porte de qualification LAN input
 
+État autoritatif au 1 décembre 2026 : le transport réel sortant est prouvé sur
+`DESKTOP-NPIHO8K`, mais le provisioning persistant ne l'est pas. Deux tentatives
+ont rollbacké proprement à `seal-staged-acls`; aucune tâche, aucun processus et
+aucun répertoire stable ne restent sur la cible. Le correctif local qui valide
+l'héritage ACL au lieu de resceller le ledger n'a volontairement pas été rejoué
+à distance. Ne reprendre l'étape 4 qu'après une nouvelle autorisation explicite.
+
 1. Obtenir un arbre propre et exécuter
    `python -B scripts/qualification/qualify.py --profile full-local`.
 2. Construire les artefacts et la release immuable depuis ce SHA, puis vérifier

@@ -6,12 +6,20 @@
   préservée et inactive pour ce chantier.
 - Transport retenu : réponse HTTPS/HMAC du polling cible, sans port entrant ;
   injection locale isolée derrière `IRemoteInputAdapter`.
-- Implémentation logicielle et preuves hermétiques en cours : lane unique,
+- Implémentation logicielle et preuves hermétiques acquises : lane unique,
   instance/session, journal write-ahead, non-rejeu, arrêt prioritaire et bail de
   libération.
-- Prochaines portes : suite logicielle restreinte complète, revue cumulative,
-  préparation des instances de qualification, délégation Codex cible, puis
-  consentement immédiat avant la première injection réelle.
+- Le candidat `SslStream` a réussi un handshake réel et quatre cycles HTTPS/HMAC
+  sur `DESKTOP-NPIHO8K`, sans injection. Les deux essais de provisioning stable
+  ont rollbacké intégralement sur le rescellage ACL du ledger ; la cible est
+  revenue sans tâche, processus ni répertoire stable.
+- La correction locale remplace ce rescellage privilégié par la validation de
+  l'héritage effectif depuis le parent protégé et passe 68 contrats, les
+  harnesses PowerShell 7/5.1 et une contre-revue sans P1/P2. Elle n'a pas été
+  transférée ni rejouée à distance, conformément à la limite de deux essais.
+- Toute reprise distante exige donc une nouvelle autorisation explicite. La
+  porte suivante resterait le provisioning stable, avant consentement immédiat
+  pour la première injection réelle.
 - Persistance après redémarrage et mise à jour, performances et comportement
   réel restent non prouvés ; aucun GO matériel ou produit n'est déclaré.
 
