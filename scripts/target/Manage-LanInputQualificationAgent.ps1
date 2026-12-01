@@ -23,7 +23,33 @@ public static class LanInputConsoleSession {
 
 $executable = [IO.Path]::GetFullPath($ExecutablePath)
 $configFile = [IO.Path]::GetFullPath($ConfigPath)
-$identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$identity = $currentIdentity.Name
+$identitySid = $currentIdentity.User.Value
+
+function Resolve-IdentitySid([string]$userId) {
+    if ([string]::IsNullOrWhiteSpace($userId)) {
+        throw 'Scheduled task identity is empty'
+    }
+    try {
+        return ([Security.Principal.SecurityIdentifier]::new($userId)).Value
+    }
+    catch [ArgumentException] {}
+
+    $candidates = @($userId)
+    if ($userId -notmatch '[\\@]') {
+        $candidates = @(('{0}\{1}' -f $env:COMPUTERNAME, $userId), $userId)
+    }
+    foreach ($candidate in $candidates) {
+        try {
+            return ([Security.Principal.NTAccount]::new($candidate).Translate(
+                [Security.Principal.SecurityIdentifier]
+            )).Value
+        }
+        catch [Security.Principal.IdentityNotMappedException] {}
+    }
+    throw 'Scheduled task identity cannot be resolved to a SID'
+}
 
 function Get-ManagedTask {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -41,12 +67,21 @@ function Get-ManagedTask {
         throw 'Refusing to manage an unrelated scheduled task'
     }
     $triggers = @($task.Triggers)
-    if ($task.Principal.UserId -ne $identity -or
+    try {
+        $principalSid = Resolve-IdentitySid ([string]$task.Principal.UserId)
+        $triggerSid = if ($triggers.Count -eq 1) {
+            Resolve-IdentitySid ([string]$triggers[0].UserId)
+        } else { $null }
+    }
+    catch {
+        throw 'Refusing to manage a task with an unexpected principal or trigger'
+    }
+    if ($principalSid -ne $identitySid -or
             $task.Principal.RunLevel.ToString() -ne 'Limited' -or
             $task.Principal.LogonType.ToString() -ne 'Interactive' -or
             $triggers.Count -ne 1 -or
             $triggers[0].CimClass.CimClassName -notlike '*LogonTrigger' -or
-            $triggers[0].UserId -ne $identity) {
+            $triggerSid -ne $identitySid) {
         throw 'Refusing to manage a task with an unexpected principal or trigger'
     }
     return $task

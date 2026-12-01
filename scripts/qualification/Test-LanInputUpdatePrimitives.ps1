@@ -32,7 +32,8 @@ if ($parseErrors.Count -gt 0) {
 }
 
 foreach ($name in @(
-        'Write-UpdateState', 'Read-UpdateState', 'Replace-ExecutableFrom',
+        'Resolve-IdentitySid', 'Write-UpdateState', 'Read-UpdateState',
+        'Replace-ExecutableFrom',
         'Recover-LanInputUpdate', 'Test-QualificationReady',
         'Test-FreshReadiness', 'Register-AndStartQualificationTask',
         'Write-StartRecoveryState', 'Assert-NoIncompleteUpdate')) {
@@ -43,6 +44,14 @@ foreach ($name in @(
     }, $true) | Select-Object -First 1
     if (-not $definition) { throw "Manager function not found: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
+}
+$currentIdentity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$currentSid = $currentIdentity.User.Value
+$unqualifiedIdentity = $currentIdentity.Name.Split('\')[-1]
+foreach ($alias in @($currentIdentity.Name, $currentSid, $unqualifiedIdentity)) {
+    if ((Resolve-IdentitySid $alias) -ne $currentSid) {
+        throw "Identity alias did not resolve to the current SID: $alias"
+    }
 }
 $actualRegisterAndStart = (
     Get-Command Register-AndStartQualificationTask
