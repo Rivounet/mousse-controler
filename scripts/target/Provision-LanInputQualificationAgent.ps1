@@ -470,15 +470,18 @@ try {
     $transactionId = [guid]::NewGuid().ToString('D')
     Write-ProvisionState $transactionId 'PREPARING' $artifactHash `
         $sourceConfigHash $null $null
+    $provisionStep = 'prepare-staging-directory'
     try {
         $sourceConfig = $configSnapshot.Config
         [IO.Directory]::CreateDirectory($stage) | Out-Null
         Set-RestrictedAcl $stage $true
         Assert-RestrictedAcl $stage $true
+        $provisionStep = 'write-ownership-marker'
         Write-OwnershipMarker $stage $transactionId
         $stagedExecutable = Join-Path $stage 'PositionAgent.exe'
         $stagedConfig = Join-Path $stage 'agent.json'
         $stagedJournal = Join-Path $stage 'remote-input-state.json'
+        $provisionStep = 'stage-executable'
         [IO.File]::Copy($artifact, $stagedExecutable, $false)
         Set-RestrictedAcl $stagedExecutable $false
         Assert-RestrictedAcl $stagedExecutable $false
@@ -486,6 +489,7 @@ try {
                 -LiteralPath $stagedExecutable).Hash -ne $artifactHash) {
             throw 'Staged PositionAgent hash mismatch'
         }
+        $provisionStep = 'stage-config'
         $sourceConfig.RemoteInputStatePath = $journal
         $sourceConfig.RemoteInputStopRequestPath = $stopRequest
         Write-DurableText $stagedConfig `
@@ -504,15 +508,18 @@ try {
             throw 'Provisioned config paths do not match the stable runtime'
         }
         $installedConfigHash = $installedSnapshot.Sha256
+        $provisionStep = 'initialize-journal'
         & $stagedExecutable '--initialize-remote-input-state' $stagedJournal
         if ($LASTEXITCODE -ne 0 -or -not (Test-SafeJournal $stagedJournal)) {
             throw 'Initial remote input journal is not durably safe'
         }
+        $provisionStep = 'seal-staged-acls'
         foreach ($file in @(Get-ChildItem -LiteralPath $stage -File)) {
             Set-RestrictedAcl $file.FullName $false
             Assert-RestrictedAcl $file.FullName $false
         }
         Assert-RestrictedAcl $stage $true
+        $provisionStep = 'seal-staged-hashes'
         Write-ProvisionState $transactionId 'STAGED' $artifactHash `
             $sourceConfigHash $installedConfigHash $null
         if ((Get-FileHash -Algorithm SHA256 `
@@ -521,7 +528,9 @@ try {
                     -LiteralPath $stagedConfig).Hash -ne $installedConfigHash) {
             throw 'Staged runtime changed after validation'
         }
+        $provisionStep = 'atomic-install-move'
         [IO.Directory]::Move($stage, $installRoot)
+        $provisionStep = 'verify-installed-runtime'
         Assert-OwnershipMarker $installRoot (Read-ProvisionState)
         Assert-RestrictedAcl $installRoot $true
         foreach ($file in @(Get-ChildItem -LiteralPath $installRoot -File)) {
@@ -535,6 +544,7 @@ try {
                     -LiteralPath $configFile).Hash -ne $installedConfigHash) {
             throw 'Installed runtime changed after the atomic move'
         }
+        $provisionStep = 'activate-managed-runtime'
         $provisionLock.Dispose()
         $provisionLock = $null
         $managerResult = & $ManagerPath -Action Start `
@@ -577,7 +587,8 @@ try {
             finally { $errorStateLock.Dispose() }
             throw 'LAN input provisioning failed and requires Recover'
         }
-        throw ('LAN input provisioning failed and was rolled back: ' + $installError)
+        throw ('LAN input provisioning failed and was rolled back at ' +
+            $provisionStep + ': ' + $installError)
     }
 }
 finally {

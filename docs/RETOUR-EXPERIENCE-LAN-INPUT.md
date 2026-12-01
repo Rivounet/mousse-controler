@@ -63,6 +63,11 @@ toute suppression, verrou partagé sans bypass, ACL effectives relues après le
 move, et snapshot de configuration dont les mêmes octets sont hashés, validés et
 installés. L'activation et le commit final restent sous le verrou du gestionnaire
 afin qu'un `Stop` concurrent ne puisse jamais être effacé.
+Le premier `Install` réel a été correctement rollbacké sur une erreur de
+privilège tardive, mais son message initial ne conservait pas la phase fautive.
+Le provisionneur expose désormais une phase transactionnelle non sensible dans
+toute erreur rollbackée afin de distinguer immédiatement staging, ACL, move et
+activation du gestionnaire.
 
 La reprise du 1 décembre a révélé une autre cause de routage erroné : le script
 de délégation historique n'acceptait que l'alias `MonOrdinateur`, alors que la
