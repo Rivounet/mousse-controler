@@ -17,6 +17,9 @@ class RemoteInputAgentContractTests(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertIn("EnableRemoteInput", agent)
+        self.assertIn('"RequestTimeoutMilliseconds": 3000', (
+            ROOT / "src" / "position-agent" / "agent.example.json"
+        ).read_text(encoding="utf-8"))
         self.assertIn("RemoteInputStatePath", agent)
         self.assertIn("input_command", agent)
         self.assertIn("input_result", agent)

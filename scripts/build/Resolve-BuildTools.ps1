@@ -113,6 +113,10 @@ function Resolve-MousseBuildTools {
     $result.Runtime = Join-Path $framework 'System.Runtime.WindowsRuntime.dll'
     $result.InteropRuntime = Join-Path $framework 'System.Runtime.InteropServices.WindowsRuntime.dll'
     $result.SystemRuntime = Join-Path $framework 'System.Runtime.dll'
+    $result.SystemNetHttp = Join-Path $framework 'System.Net.Http.dll'
+    if (-not (Test-Path -LiteralPath $result.SystemNetHttp -PathType Leaf)) {
+        throw '.NET Framework System.Net.Http reference was not found.'
+    }
     if ($RequirePackagingTools) {
         $sdkBin = Join-Path (Join-Path (Join-Path $kitsRoot 'bin') $sdkVersion) 'x64'
         $makeAppx = Join-Path $sdkBin 'makeappx.exe'

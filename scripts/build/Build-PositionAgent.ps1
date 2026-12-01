@@ -20,6 +20,7 @@ $executable = Join-Path $output 'PositionAgent.exe'
     /win32manifest:$manifest /out:$executable `
     /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll `
     /reference:System.Security.dll /reference:System.Web.Extensions.dll `
+    "/reference:$($tools.SystemNetHttp)" `
     "/reference:$($tools.Runtime)" "/reference:$($tools.InteropRuntime)" `
     "/reference:$($tools.SystemRuntime)" "/reference:$($tools.WindowsMetadata)" `
     "/reference:$($tools.UniversalContract)" "/reference:$($tools.FoundationContract)" `
@@ -33,7 +34,7 @@ if ($QualificationManifestPath) {
     if ($manifestParent) { New-Item -ItemType Directory -Force -Path $manifestParent | Out-Null }
     [PSCustomObject]@{
         contract = 'MC-ROBUSTNESS-R4-001'
-        target_framework = '.NET Framework 4.x (v4.0.30319 reference assemblies)'
+        target_framework = '.NET Framework 4.8'
         compiler_version = $tools.CompilerVersion
         windows_sdk_version = $tools.WindowsSdkVersion
         options = @('/target:exe', '/optimize+', '/platform:x64', '/warn:4', '/warnaserror+')

@@ -27,6 +27,9 @@ from .security import HmacVerifier
 from .transport import NativeHogpTransport
 
 
+_LAN_INPUT_STARTUP_TIMEOUT_MAX_SECONDS = 300.0
+
+
 class RuntimeCleanupError(RuntimeError):
     def __init__(self, primary: BaseException | None,
                  cleanup_errors: list[tuple[str, BaseException]]) -> None:
@@ -351,7 +354,8 @@ def serve(config_path: Path) -> int:
             broker = runtime.remote_input_broker
             assert broker is not None
             startup_timeout = _bounded_interval(
-                config, "remote_input_startup_timeout_seconds", 10.0, 60.0,
+                config, "remote_input_startup_timeout_seconds", 10.0,
+                _LAN_INPUT_STARTUP_TIMEOUT_MAX_SECONDS,
             )
             if not broker.wait_for_agent(startup_timeout):
                 raise RuntimeError(

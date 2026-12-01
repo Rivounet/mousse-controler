@@ -52,8 +52,29 @@ class PositionAgentReconnectContractTests(unittest.TestCase):
         source = SOURCE.read_text(encoding="utf-8")
         self.assertIn('Post(seq, timestamp, "/v1/capture", body)', source)
         self.assertIn("request.max_bytes > 16 * 1024 * 1024", source)
-        self.assertIn("ServerCertificateValidationCallback = ValidateCertificate", source)
+        self.assertIn("ServerCertificateCustomValidationCallback = ValidateCertificate", source)
         self.assertIn("Interlocked.Increment(ref sequence)", source)
+
+    def test_https_client_is_long_lived_pinned_and_proxy_free(self) -> None:
+        source = SOURCE.read_text(encoding="utf-8")
+        assembly = (
+            ROOT / "src" / "position-agent" / "AssemblyInfo.cs"
+        ).read_text(encoding="utf-8")
+        build = (
+            ROOT / "scripts" / "build" / "Build-PositionAgent.ps1"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("private readonly HttpClient httpClient", source)
+        self.assertIn("UseProxy = false", source)
+        self.assertIn("Proxy = null", source)
+        self.assertIn("Timeout = Timeout.InfiniteTimeSpan", source)
+        self.assertIn("new CancellationTokenSource", source)
+        self.assertIn("HttpCompletionOption.ResponseHeadersRead", source)
+        self.assertIn("ReadAsync(buffer, 0, buffer.Length, token)", source)
+        self.assertNotIn("HttpWebRequest", source)
+        self.assertNotIn("WebRequest.Create", source)
+        self.assertIn('.NETFramework,Version=v4.8', assembly)
+        self.assertIn("SystemNetHttp", build)
 
     def test_interactive_manager_supports_reconnect_only_mode(self) -> None:
         source = MANAGER.read_text(encoding="utf-8")

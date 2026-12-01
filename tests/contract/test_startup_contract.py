@@ -2,13 +2,35 @@ import math
 from pathlib import Path
 import unittest
 
-from mousse_controler.app import _bounded_interval
+from mousse_controler.app import (
+    _LAN_INPUT_STARTUP_TIMEOUT_MAX_SECONDS,
+    _bounded_interval,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class StartupContractTests(unittest.TestCase):
+    def test_lan_input_startup_timeout_accommodates_remote_orchestration(self) -> None:
+        self.assertEqual(300.0, _LAN_INPUT_STARTUP_TIMEOUT_MAX_SECONDS)
+        self.assertEqual(
+            180.0,
+            _bounded_interval(
+                {"remote_input_startup_timeout_seconds": 180.0},
+                "remote_input_startup_timeout_seconds",
+                10.0,
+                _LAN_INPUT_STARTUP_TIMEOUT_MAX_SECONDS,
+            ),
+        )
+        with self.assertRaises(ValueError):
+            _bounded_interval(
+                {"remote_input_startup_timeout_seconds": 301.0},
+                "remote_input_startup_timeout_seconds",
+                10.0,
+                _LAN_INPUT_STARTUP_TIMEOUT_MAX_SECONDS,
+            )
+
     def test_hogp_maintenance_intervals_are_finite_and_bounded(self) -> None:
         self.assertEqual(30.0, _bounded_interval({}, "interval", 30.0, 60.0))
         self.assertEqual(0.1, _bounded_interval({"interval": 0.1}, "interval", 30.0, 60.0))

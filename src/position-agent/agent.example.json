@@ -4,7 +4,7 @@
   "SecretDpapi": "GENERATE_WITH_POSITION_AGENT_PROTECT_SECRET",
   "CertificateSha256": "PINNED_SERVER_CERTIFICATE_SHA256",
   "IntervalMilliseconds": 40,
-  "RequestTimeoutMilliseconds": 1000,
+  "RequestTimeoutMilliseconds": 3000,
   "EnableRemoteInput": false,
   "RemoteInputStatePath": "C:\\Users\\YOUR_USER\\AppData\\Local\\MousseControler\\remote-input-state.json",
   "RemoteInputStopRequestPath": "C:\\Users\\YOUR_USER\\AppData\\Local\\MousseControler\\remote-input-stop.request",
