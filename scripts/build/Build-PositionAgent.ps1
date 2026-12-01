@@ -20,7 +20,6 @@ $executable = Join-Path $output 'PositionAgent.exe'
     /win32manifest:$manifest /out:$executable `
     /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll `
     /reference:System.Security.dll /reference:System.Web.Extensions.dll `
-    "/reference:$($tools.SystemNetHttp)" `
     "/reference:$($tools.Runtime)" "/reference:$($tools.InteropRuntime)" `
     "/reference:$($tools.SystemRuntime)" "/reference:$($tools.WindowsMetadata)" `
     "/reference:$($tools.UniversalContract)" "/reference:$($tools.FoundationContract)" `

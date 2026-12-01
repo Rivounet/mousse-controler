@@ -16,6 +16,9 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         remote = (ROOT / "src" / "position-agent" / "RemoteInput.cs").read_text(
             encoding="utf-8",
         )
+        pinned = (
+            ROOT / "src" / "position-agent" / "PinnedHttpsClient.cs"
+        ).read_text(encoding="utf-8")
         self.assertIn("EnableRemoteInput", agent)
         self.assertIn('"RequestTimeoutMilliseconds": 3000', (
             ROOT / "src" / "position-agent" / "agent.example.json"
@@ -27,7 +30,7 @@ class RemoteInputAgentContractTests(unittest.TestCase):
         self.assertIn("input_safety_event", agent)
         self.assertIn("input_state", agent)
         self.assertIn("MaximumResponseBytes", agent)
-        self.assertIn("ReadBoundedResponse", agent)
+        self.assertIn("BoundedHttpResponseReader", pinned)
         self.assertNotIn("HttpListener", remote)
         self.assertNotIn("TcpListener", remote)
         self.assertNotIn("WindowsInput", remote)

@@ -50,31 +50,37 @@ class PositionAgentReconnectContractTests(unittest.TestCase):
 
     def test_capture_upload_reuses_tls_pin_hmac_and_bounded_sequence(self) -> None:
         source = SOURCE.read_text(encoding="utf-8")
+        client = (
+            ROOT / "src" / "position-agent" / "PinnedHttpsClient.cs"
+        ).read_text(encoding="utf-8")
         self.assertIn('Post(seq, timestamp, "/v1/capture", body)', source)
         self.assertIn("request.max_bytes > 16 * 1024 * 1024", source)
-        self.assertIn("ServerCertificateCustomValidationCallback = ValidateCertificate", source)
+        self.assertIn("ValidateCertificate", client)
+        self.assertIn("certificate.GetRawCertData()", client)
         self.assertIn("Interlocked.Increment(ref sequence)", source)
 
-    def test_https_client_is_long_lived_pinned_and_proxy_free(self) -> None:
+    def test_https_client_is_persistent_pinned_and_strictly_bounded(self) -> None:
         source = SOURCE.read_text(encoding="utf-8")
+        client = (
+            ROOT / "src" / "position-agent" / "PinnedHttpsClient.cs"
+        ).read_text(encoding="utf-8")
         assembly = (
             ROOT / "src" / "position-agent" / "AssemblyInfo.cs"
         ).read_text(encoding="utf-8")
-        build = (
-            ROOT / "scripts" / "build" / "Build-PositionAgent.ps1"
-        ).read_text(encoding="utf-8")
 
-        self.assertIn("private readonly HttpClient httpClient", source)
-        self.assertIn("UseProxy = false", source)
-        self.assertIn("Proxy = null", source)
-        self.assertIn("Timeout = Timeout.InfiniteTimeSpan", source)
-        self.assertIn("new CancellationTokenSource", source)
-        self.assertIn("HttpCompletionOption.ResponseHeadersRead", source)
-        self.assertIn("ReadAsync(buffer, 0, buffer.Length, token)", source)
+        self.assertIn("private readonly PinnedHttpsClient httpsClient", source)
+        self.assertIn("SslStream", client)
+        self.assertIn("Connection: keep-alive", client)
+        self.assertIn("MaximumHeaderBytes = 16 * 1024", client)
+        self.assertIn("Transfer-Encoding", client)
+        self.assertIn("Content-Length", client)
+        self.assertIn("SslProtocols.None", client)
+        self.assertIn("certificate.GetRawCertData()", client)
+        self.assertIn("DisposeConnection", client)
         self.assertNotIn("HttpWebRequest", source)
         self.assertNotIn("WebRequest.Create", source)
+        self.assertNotIn("HttpClient", source)
         self.assertIn('.NETFramework,Version=v4.8', assembly)
-        self.assertIn("SystemNetHttp", build)
 
     def test_interactive_manager_supports_reconnect_only_mode(self) -> None:
         source = MANAGER.read_text(encoding="utf-8")

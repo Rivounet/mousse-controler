@@ -6,10 +6,6 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net;
-using System.Net.Http;
-using System.Net.Http.Headers;
-using System.Net.Security;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -341,8 +337,7 @@ namespace MousseControler.PositionAgent
         private const int MaximumResponseBytes = 64 * 1024;
         private readonly AgentConfig config;
         private readonly byte[] secret;
-        private readonly string certificatePin;
-        private readonly HttpClient httpClient;
+        private readonly PinnedHttpsClient httpsClient;
         private long sequence;
         private string previousTopology;
         private uint previousSession = uint.MaxValue;
@@ -359,17 +354,10 @@ namespace MousseControler.PositionAgent
             sequence = checked(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() * 1000L);
             secret = ProtectedData.Unprotect(Convert.FromBase64String(config.SecretDpapi), null,
                 DataProtectionScope.CurrentUser);
-            certificatePin = NormalizeHex(config.CertificateSha256);
+            string certificatePin = NormalizeHex(config.CertificateSha256);
             if (certificatePin.Length != 64) throw new InvalidDataException("certificate SHA-256 must contain 64 hex characters");
-            HttpClientHandler handler = new HttpClientHandler {
-                UseProxy = false,
-                Proxy = null,
-                UseCookies = false,
-                AllowAutoRedirect = false,
-                UseDefaultCredentials = false,
-            };
-            handler.ServerCertificateCustomValidationCallback = ValidateCertificate;
-            httpClient = new HttpClient(handler, true) { Timeout = Timeout.InfiniteTimeSpan };
+            httpsClient = new PinnedHttpsClient(
+                config.Endpoint, certificatePin, config.RequestTimeoutMilliseconds);
             if (config.EnableRemoteInput) DeleteReadinessMarker(true);
         }
 
@@ -381,7 +369,7 @@ namespace MousseControler.PositionAgent
                 remoteInput.Dispose();
                 remoteInput = null;
             }
-            if (httpClient != null) httpClient.Dispose();
+            if (httpsClient != null) httpsClient.Dispose();
             if (secret != null) Array.Clear(secret, 0, secret.Length);
         }
 
@@ -795,69 +783,9 @@ namespace MousseControler.PositionAgent
 
         private string Post(long seq, long timestamp, string path, byte[] body)
         {
-            Uri endpoint = new Uri(new Uri(config.Endpoint), path);
-            using (CancellationTokenSource timeout = new CancellationTokenSource(
-                config.RequestTimeoutMilliseconds))
-            using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, endpoint))
-            using (ByteArrayContent content = new ByteArrayContent(body))
-            {
-                content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-                request.Content = content;
-                request.Headers.TryAddWithoutValidation("X-Agent-Key", config.KeyId);
-                request.Headers.TryAddWithoutValidation(
-                    "X-Timestamp", timestamp.ToString(CultureInfo.InvariantCulture));
-                request.Headers.TryAddWithoutValidation(
-                    "X-Sequence", seq.ToString(CultureInfo.InvariantCulture));
-                request.Headers.TryAddWithoutValidation(
-                    "X-Signature", Sign(seq, timestamp, path, body));
-                try
-                {
-                    using (HttpResponseMessage response = httpClient.SendAsync(
-                            request, HttpCompletionOption.ResponseHeadersRead,
-                            timeout.Token).GetAwaiter().GetResult())
-                    {
-                        if (response.StatusCode != HttpStatusCode.Accepted)
-                            throw new HttpRequestException(
-                                "agent receiver returned " + (int)response.StatusCode);
-                        long? length = response.Content.Headers.ContentLength;
-                        if (length.HasValue && length.Value > MaximumResponseBytes)
-                            throw new InvalidDataException("agent receiver response exceeds limit");
-                        using (Stream stream = response.Content.ReadAsStreamAsync()
-                                .GetAwaiter().GetResult())
-                            return ReadBoundedResponse(stream, timeout.Token);
-                    }
-                }
-                catch (OperationCanceledException ex)
-                {
-                    throw new TimeoutException("agent HTTPS request timed out", ex);
-                }
-            }
-        }
-
-        private static string ReadBoundedResponse(Stream stream, CancellationToken token)
-        {
-            byte[] buffer = new byte[4096];
-            using (MemoryStream output = new MemoryStream())
-            {
-                while (true)
-                {
-                    int count = stream.ReadAsync(buffer, 0, buffer.Length, token)
-                        .GetAwaiter().GetResult();
-                    if (count == 0) break;
-                    if (output.Length + count > MaximumResponseBytes)
-                        throw new InvalidDataException("agent receiver response exceeds limit");
-                    output.Write(buffer, 0, count);
-                }
-                return new UTF8Encoding(false, true).GetString(output.ToArray());
-            }
-        }
-
-        private bool ValidateCertificate(HttpRequestMessage request,
-            X509Certificate2 certificate, X509Chain chain, SslPolicyErrors errors)
-        {
-            if (certificate == null) return false;
-            using (SHA256 sha = SHA256.Create())
-                return FixedEquals(certificatePin, Hex(sha.ComputeHash(certificate.RawData)));
+            return httpsClient.Post(
+                path, config.KeyId, timestamp, seq, Sign(seq, timestamp, path, body),
+                body, MaximumResponseBytes);
         }
 
         private string Sign(long seq, long timestamp, string path, byte[] body)
@@ -950,7 +878,6 @@ namespace MousseControler.PositionAgent
                 }
                 AgentConfig config = new JavaScriptSerializer().Deserialize<AgentConfig>(File.ReadAllText(args[1]));
                 ValidateConfig(config);
-                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 using (CancellationTokenSource cancellation = new CancellationTokenSource())
                 {
                     Console.CancelKeyPress += delegate(object sender, ConsoleCancelEventArgs eventArgs) {
