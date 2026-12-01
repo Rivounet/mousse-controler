@@ -11,12 +11,25 @@ param(
 $global:FakeTaskState = $InitialTaskState
 $global:FakeStartCalls = 0
 $global:FakeStopCalls = 0
+$managedConfig = Join-Path ([IO.Path]::GetDirectoryName(
+    [IO.Path]::GetFullPath($Target)
+)) 'isolated-agent.json'
+if (-not (Test-Path -LiteralPath $managedConfig -PathType Leaf)) {
+    [IO.File]::WriteAllText(
+        $managedConfig,
+        '{"EnableRemoteInput":false}',
+        (New-Object Text.UTF8Encoding($false))
+    )
+}
 
 function Get-ScheduledTask {
     param([string]$TaskName, $ErrorAction)
     [pscustomobject]@{
         State = $global:FakeTaskState
-        Actions = @([pscustomobject]@{ Execute = $Target; Arguments = '--config isolated.json' })
+        Actions = @([pscustomobject]@{
+            Execute = $Target
+            Arguments = ('--config "{0}"' -f $managedConfig)
+        })
     }
 }
 
