@@ -9,13 +9,15 @@ Ces consignes s'appliquent à toute intervention dans `Rivounet/mousse-controler
 - Séparer le clone `source/` des releases et états d'exécution. Les outils
   SSH/SFTP existants sont secondaires : maintenance distante ou reprise, pas
   chemin normal de développement.
-- En production, `MonOrdinateur` reçoit les commandes par son **pilote Bluetooth
-  HID natif** et l'agent visible reste limité à la mesure. La qualification
-  dédiée D-078 peut, uniquement avec `EnableRemoteInput=true` et
-  `transport_kind=lan_input`, remettre les commandes dans la réponse HTTPS et
-  les injecter localement. Ce mode ne doit jamais être activé implicitement ni
-  partagé avec l'instance HOGP de production.
-- Codex sur mini-pc-backend est responsable de l'intégration sur les deux machines dans le périmètre autorisé ; l'accès distant authentifié à MonOrdinateur doit être vérifié/établi sans supposer un accès à sa session interactive.
+- Le transport HOGP de production reste intact et inactif pendant D-078. La
+  qualification dédiée sur `DESKTOP-NPIHO8K` peut, uniquement avec
+  `EnableRemoteInput=true` et `transport_kind=lan_input`, remettre les commandes
+  dans la réponse HTTPS et les injecter localement. Ce mode ne doit jamais être
+  activé implicitement ni partagé avec l'instance HOGP de production.
+- Codex sur mini-pc-backend est responsable de l'intégration sur les deux
+  machines dans le périmètre autorisé. Pour D-078, le canal distant est le chat
+  Codex Desktop de `DESKTOP-NPIHO8K`; ne jamais lui substituer un alias ou un
+  appareil historique sans vérifier l'identité d'hôte retournée par l'outil.
 - **ChatGPT détient la responsabilité de la documentation de référence et peut effectuer des revues de code à la demande ou aux jalons convenus, sans revue systématique à chaque livraison**. Proposer les corrections documentaires dans le compte rendu ; ne pas déclarer un jalon validé sans vérification adaptée.
 
 ## Mandat opérationnel autorisé — 21 novembre 2026
@@ -32,7 +34,9 @@ Ces consignes s'appliquent à toute intervention dans `Rivounet/mousse-controler
 2. Vérifier branche, état Git et fichiers préexistants. Ne jamais écraser des changements non liés.
 3. Annoncer objectif, périmètre, risques et critères de réussite avant les modifications.
 4. Faire une modification ciblée et testable. Utiliser une branche de travail et une PR pour les changements applicatifs ; ne pas pousser de code directement sur `main`.
-5. Distinguer tests logiciels locaux et **preuves Bluetooth entre mini-pc-backend et MonOrdinateur**.
+5. Distinguer tests logiciels locaux et **preuves LAN réelles entre
+   mini-pc-backend et `DESKTOP-NPIHO8K`** pour D-078 ; les preuves Bluetooth
+   historiques ne qualifient pas ce chantier.
 6. Fournir les résultats, commandes, SHA, fichiers modifiés, échecs, réserves et instructions de rollback.
 7. Publier le diff, les tests et les preuves dans une PR Draft ; ChatGPT assure le suivi Git/GitHub et ne lance une revue de code approfondie que sur demande explicite ou au point de contrôle préalablement convenu. **Ne pas fusionner sans arbitrage explicite**.
 
@@ -45,7 +49,7 @@ Ces consignes s'appliquent à toute intervention dans `Rivounet/mousse-controler
 - Ne pas émettre de clics ou mouvements, quel que soit le transport, sans
   session de test autorisée et mécanisme d'arrêt effectif.
 - Avant toute qualification qui prend effectivement la souris de
-  `MonOrdinateur`, annoncer clairement la prise de contrôle et sa durée, puis
+  `DESKTOP-NPIHO8K`, annoncer clairement la prise de contrôle et sa durée, puis
   attendre l'accord explicite de l'utilisateur. Fermer le témoin et annoncer
   « souris libre » dès la fin ou à la première demande d'interruption.
 - Une position observée immédiatement après un rapport HID brut n'est pas une

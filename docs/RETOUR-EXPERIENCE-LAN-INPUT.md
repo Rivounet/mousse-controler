@@ -36,6 +36,17 @@ méthode impose un artefact local qualifié, un mandat cible autonome avec crit�
 finis, un statut machine autoritatif et une réconciliation par empreintes. Le
 mécanisme Codex Collaboration remplace SSH pour cette étape.
 
+La reprise du 1 décembre a révélé une autre cause de routage erroné : le script
+de délégation historique n'acceptait que l'alias `MonOrdinateur`, alors que la
+cible du chantier est `DESKTOP-NPIHO8K`. Cet alias a été pris à tort pour la
+machine cible avant vérification. La tentative a été interrompue sans résultat
+exploité. La règle corrigée est de résoudre d'abord l'inventaire des hôtes Codex
+Desktop, puis de vérifier ensemble l'identité d'hôte distante, le nom machine
+observé et le répertoire du chat cible. Un alias historique ou un connecteur
+tiers ne doit jamais être utilisé comme substitut implicite. Pour ce chantier,
+le canal autoritatif est le chat Codex Desktop de `DESKTOP-NPIHO8K` ; le script
+limité à `MonOrdinateur` est hors périmètre.
+
 ## Changements méthodologiques appliqués
 
 - branche et worktree dédiés issus du `main` courant ;
@@ -51,6 +62,8 @@ mécanisme Codex Collaboration remplace SSH pour cette étape.
 - arrêt de l'admission avant libération, mais conservation du canal position
   jusqu'à la fin de la tentative de `release` ;
 - consentement utilisateur demandé au dernier moment, sur une surface témoin.
+- routage distant conditionné par une triple preuve hôte Codex, nom machine et
+  contexte de travail, avant tout mandat ou commande.
 
 ## Points restant à conclure
 
