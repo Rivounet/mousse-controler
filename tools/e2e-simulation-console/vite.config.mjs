@@ -15,7 +15,8 @@ export default defineConfig({
       clientFiles: ["./src/main.jsx"],
     },
     proxy: {
-      "/api/simulate": "http://127.0.0.1:4174",
+      "/api/status": "http://127.0.0.1:4174",
+      "/api/execute": "http://127.0.0.1:4174",
     },
   },
   plugins: [react()],

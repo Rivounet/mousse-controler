@@ -908,6 +908,7 @@ class ActionExecutor:
             "tolerance_px": int(spec.get("tolerance_px", tolerance_default)),
             "timeout": float(spec.get("timeout_seconds", 5.0)),
             "max_step": int(spec.get("max_step", 48)),
+            "preflight_timeout": float(spec.get("preflight_timeout_seconds", 2.0)),
             "feedback_timeout": float(spec.get("feedback_timeout_seconds", 0.25)),
             "max_age_ms": int(spec.get("max_age_ms", 150)),
             "max_iterations": int(spec.get("max_iterations", 64)),

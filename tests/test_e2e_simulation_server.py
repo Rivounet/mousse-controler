@@ -28,6 +28,13 @@ class E2ESimulationServerTests(unittest.TestCase):
         self.assertEqual(result["final_state"]["position"], {"x": -10, "y": 2})
         self.assertGreaterEqual(len(result["hid_reports"]), 1)
         self.assertTrue(all(report["length"] == 6 for report in result["hid_reports"]))
+        self.assertEqual(result["bluetooth"]["mode"], "simulated-hogp")
+        self.assertFalse(result["bluetooth"]["radio_emission"])
+        self.assertEqual(result["bluetooth"]["input_report"]["uuid"], "2A4D")
+        self.assertEqual(
+            result["bluetooth"]["input_report"]["notifications"],
+            len(result["hid_reports"]),
+        )
         moves = [event for event in result["transport_events"] if event[0] == "move"]
         self.assertEqual(sum(event[1] for event in moves), -10)
         self.assertEqual(sum(event[2] for event in moves), 2)

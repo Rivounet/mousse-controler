@@ -225,6 +225,24 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(self.transport.buttons_mask, 0)
         self.assertIn(("stop",), self.transport.events)
 
+    def test_restart_transport_recovers_when_dead_channel_cannot_release(self):
+        def failed_release():
+            raise RuntimeError("dead HOGP channel")
+
+        def confirmed_stop():
+            self.transport.events.append(("stop",))
+            self.transport.started = False
+            self.transport.buttons_mask = 0
+
+        self.transport.release_all = failed_release
+        self.transport.stop = confirmed_stop
+
+        self.controller.restart_transport()
+
+        self.assertTrue(self.transport.started)
+        self.assertEqual(self.controller.buttons_mask(), 0)
+        self.assertIn(("stop",), self.transport.events)
+
     def test_restart_transport_is_disabled_after_emergency_stop(self):
         self.controller.emergency_stop()
         count = len(self.transport.events)
@@ -382,6 +400,31 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, "POSITION_FEEDBACK_UNAVAILABLE")
         self.assertFalse(raised.exception.emitted)
         self.assertFalse(any(event[0] == "move" for event in self.transport.events))
+
+    def test_confirmed_relative_waits_for_fresh_preflight_without_early_hid(self):
+        sample = self.sample(x=0, y=0)
+        self.store.update(PositionSnapshot(
+            sample.x, sample.y, sample.sequence, sample.session_id,
+            sample.topology_generation, sample.observed_at_unix_ms,
+            time.monotonic() - 1,
+        ))
+
+        def publish_fresh_then_feedback():
+            time.sleep(0.03)
+            self.assertFalse(any(event[0] == "move" for event in self.transport.events))
+            self.store.update(self.sample(x=0, y=0, sequence=2))
+            while not any(event[0] == "move" for event in self.transport.events):
+                time.sleep(0.001)
+            self.store.update(self.sample(x=10, y=0, sequence=3))
+
+        thread = threading.Thread(target=publish_fresh_then_feedback)
+        thread.start()
+        initial, final = self.controller.move_relative_confirmed(
+            10, 0, max_age_ms=100, preflight_timeout=0.2,
+        )
+        thread.join()
+
+        self.assertEqual((initial.x, final.x), (0, 10))
 
     def test_position_loop_detects_ineffective_corrections(self):
         self.store.update(self.sample(x=0, y=0))

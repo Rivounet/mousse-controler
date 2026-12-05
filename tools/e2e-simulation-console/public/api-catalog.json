@@ -364,6 +364,16 @@
           "required": false,
           "type": "integer"
         },
+        "preflight_timeout_seconds": {
+          "constraints": {
+            "maximum": 10,
+            "minimum": 0.01
+          },
+          "default": 2.0,
+          "description": "Attente maximale d'une mesure fraîche avant toute émission HID.",
+          "required": false,
+          "type": "number"
+        },
         "stagnation_limit": {
           "constraints": {
             "maximum": 32,
@@ -595,6 +605,16 @@
           "description": "Nombre maximal de retours cycliques sans progrès.",
           "required": false,
           "type": "integer"
+        },
+        "preflight_timeout_seconds": {
+          "constraints": {
+            "maximum": 10,
+            "minimum": 0.01
+          },
+          "default": 2.0,
+          "description": "Attente maximale d'une mesure fraîche avant toute émission HID.",
+          "required": false,
+          "type": "number"
         },
         "stagnation_limit": {
           "constraints": {

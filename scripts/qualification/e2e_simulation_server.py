@@ -18,10 +18,75 @@ if str(SRC) not in sys.path:
 
 from mousse_controler.actions import ActionExecutor, ActionRegistry  # noqa: E402
 from mousse_controler.command_server import CommandError, CommandGateway  # noqa: E402
+from mousse_controler.command_client import invoke as invoke_live  # noqa: E402
 from mousse_controler.controller import MouseController, PositionSnapshot, PositionStore  # noqa: E402
 from mousse_controler.transport import SimulatedHidTransport  # noqa: E402
 
 TERMINAL = {"EXECUTED", "CONFIRMED", "FAILED", "UNKNOWN", "CANCELLED"}
+
+
+def _try_live(config: Path, command: str, arguments: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    try:
+        return invoke_live(config, command, arguments or {})
+    except Exception:
+        return None
+
+
+def execute_live(config: Path, payload: dict[str, Any], timeout: float = 8.0) -> dict[str, Any]:
+    started = time.monotonic()
+    before = _try_live(config, "position_status")
+    response = invoke_live(config, str(payload["command"]), dict(payload.get("arguments") or {}))
+    action = response.get("action")
+    if action is not None:
+        action_id = str(action["action_id"])
+        deadline = time.monotonic() + timeout
+        while action["state"] not in TERMINAL:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("real action did not become terminal")
+            time.sleep(0.05)
+            action = invoke_live(config, "action_status", {"action_id": action_id})["action"]
+    transport = invoke_live(config, "transport_status")["status"]
+    after = _try_live(config, "position_status")
+    metrics = _try_live(config, "position_metrics")
+    successful = action is None or action["state"] in {"EXECUTED", "CONFIRMED"}
+    subscribed = str(transport.get("subscribed", "false")).lower() == "true"
+    advertising = str(transport.get("advertising", "false")).lower() == "true"
+    return {
+        "mode": "real-bluetooth",
+        "request": payload,
+        "gateway_response": response,
+        "action": action,
+        "action_events": [],
+        "transport_events": [],
+        "hid_reports": [],
+        "bluetooth": {
+            "mode": "native-hogp",
+            "radio_emission": True,
+            "prepared": str(transport.get("prepared", "false")).lower() == "true",
+            "advertising": advertising,
+            "advertisement_status": transport.get("advertisement_status"),
+            "subscribed": subscribed,
+            "services": [
+                {"uuid": "1812", "name": "Human Interface Device"},
+                {"uuid": "180F", "name": "Battery Service"},
+            ],
+            "input_report": {"uuid": "2A4D", "length": 6, "notifications": None},
+        },
+        "position": {
+            "before": before.get("position") if before else None,
+            "after": after.get("position") if after else None,
+            "metrics": metrics.get("metrics") if metrics else None,
+        },
+        "final_state": {
+            "buttons_mask": int(str(transport.get("buttons", "0")), 0),
+            "position": after.get("position") if after else None,
+            "controller_stopped": False,
+        },
+        "duration_ms": round((time.monotonic() - started) * 1000, 3),
+        "verdict": "PASS" if successful and subscribed and advertising else "FAIL",
+        "error": None if successful else (action.get("error") or "real action failed"),
+        "reservations": ["Émission Bluetooth HOGP réelle; confirmation PositionAgent selon le contrat de l'action."],
+    }
 
 
 class ReceiverStub:
@@ -97,6 +162,22 @@ def execute_simulation(payload: dict[str, Any], timeout: float = 3.0) -> dict[st
                 time.sleep(0.002)
         events = registry.history(limit=500)
         hid_reports = [report for event in transport.events if (report := _hex_report(event))]
+        bluetooth = {
+            "mode": "simulated-hogp",
+            "radio_emission": False,
+            "prepared": transport.started,
+            "advertising": transport.started,
+            "subscribed": transport.started,
+            "services": [
+                {"uuid": "1812", "name": "Human Interface Device"},
+                {"uuid": "180F", "name": "Battery Service"},
+            ],
+            "input_report": {"uuid": "2A4D", "length": 6, "notifications": len(hid_reports)},
+            "notifications": [
+                {"sequence": index + 1, "characteristic_uuid": "2A4D", **report}
+                for index, report in enumerate(hid_reports)
+            ],
+        }
         successful = action is None or action["state"] in {"EXECUTED", "CONFIRMED"}
         return {
             "mode": "simulation-only",
@@ -106,6 +187,7 @@ def execute_simulation(payload: dict[str, Any], timeout: float = 3.0) -> dict[st
             "action_events": events,
             "transport_events": [list(event) for event in transport.events],
             "hid_reports": hid_reports,
+            "bluetooth": bluetooth,
             "final_state": {
                 "buttons_mask": transport.buttons_mask,
                 "position": {"x": transport.x, "y": transport.y},
@@ -124,7 +206,7 @@ class SimulationHandler(BaseHTTPRequestHandler):
     server_version = "MousseSimulation/1"
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/api/simulate":
+        if self.path not in {"/api/simulate", "/api/execute"}:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         try:
@@ -132,10 +214,28 @@ class SimulationHandler(BaseHTTPRequestHandler):
             if length <= 0 or length > 65_536:
                 raise ValueError("invalid body length")
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
-            result = execute_simulation(payload)
+            live_config = getattr(self.server, "live_config", None)
+            result = execute_live(live_config, payload) if live_config else execute_simulation(payload)
             self._json(HTTPStatus.OK, result)
         except (CommandError, RuntimeError, ValueError, KeyError, TypeError, json.JSONDecodeError, TimeoutError) as exc:
             self._json(HTTPStatus.BAD_REQUEST, {"verdict": "FAIL", "error": str(exc)})
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path != "/api/status":
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        live_config = getattr(self.server, "live_config", None)
+        if live_config is None:
+            self._json(HTTPStatus.OK, {"mode": "simulation-only", "ready": True})
+            return
+        transport = _try_live(live_config, "transport_status")
+        position = _try_live(live_config, "position_status")
+        self._json(HTTPStatus.OK, {
+            "mode": "real-bluetooth",
+            "ready": transport is not None and position is not None,
+            "transport": transport.get("status") if transport else None,
+            "position": position.get("position") if position else None,
+        })
 
     def _json(self, status: HTTPStatus, value: dict[str, Any]) -> None:
         body = json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -153,10 +253,13 @@ class SimulationHandler(BaseHTTPRequestHandler):
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=4174)
+    parser.add_argument("--live-config", type=Path)
     args = parser.parse_args()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), SimulationHandler)
+    server.live_config = args.live_config
     server.daemon_threads = True
-    print(json.dumps({"event": "ready", "url": f"http://127.0.0.1:{args.port}", "mode": "simulation-only"}), flush=True)
+    mode = "real-bluetooth" if args.live_config else "simulation-only"
+    print(json.dumps({"event": "ready", "url": f"http://127.0.0.1:{args.port}", "mode": mode}), flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
